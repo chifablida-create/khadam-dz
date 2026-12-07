@@ -1,5 +1,5 @@
 {
-  "id": "./?v=2",
+  "id": "./?v=6",
   "name": "خدّام ديزاد - Khadam DZ",
   "short_name": "خدّام DZ",
   "description": "المنصة الجزائرية الأولى لربط الحرفيين وأصحاب المهن مع الزبائن عبر 58 ولاية",
@@ -14,28 +14,36 @@
   "dir": "rtl",
   "icons": [
     {
-      "src": "./pwa-192x192.png",
+      "src": "./pwa-192x192.png?v=20261206",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "./pwa-512x512.png",
+      "src": "./pwa-512x512.png?v=20261206",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "./pwa-maskable-512x512.png",
+      "src": "./pwa-maskable-512x512.png?v=20261206",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"
+    }
+  ],
+  "screenshots": [
+    {
+      "src": "./phone-screenshot-1-1080x1920.png",
+      "sizes": "1080x1920",
+      "type": "image/png",
+      "form_factor": "narrow"
     },
     {
-      "src": "./icon.svg",
-      "sizes": "any",
-      "type": "image/svg+xml",
-      "purpose": "any"
+      "src": "./phone-screenshot-2-1080x1920.png",
+      "sizes": "1080x1920",
+      "type": "image/png",
+      "form_factor": "narrow"
     }
   ]
 }

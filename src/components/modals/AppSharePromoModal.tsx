@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import {
   X,
   Share2,
@@ -13,12 +13,12 @@ import {
   Megaphone,
   Globe,
   CheckCircle2,
-  Flame,
   FileText,
-  Download,
-  ShieldCheck
+  ShieldCheck,
+  Video
 } from 'lucide-react';
-import { getPublicAppUrl, subscribePublicAppUrl, DEV_PREVIEW_URL } from '../../utils/appUrl';
+import { OFFICIAL_VERCEL_APP_URL } from '../../utils/appUrl';
+import { PromoVideo15sStudio } from './PromoVideo15sStudio';
 
 interface AppSharePromoModalProps {
   isOpen: boolean;
@@ -33,14 +33,9 @@ export const AppSharePromoModal: React.FC<AppSharePromoModalProps> = ({
   onOpenPlayStore,
   isDark
 }) => {
-  const [activeTab, setActiveTab] = useState<'link' | 'ads' | 'qr'>('link');
+  const [activeTab, setActiveTab] = useState<'video_15s' | 'free_dz_ads' | 'ads' | 'link' | 'qr'>('video_15s');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
-  const [appUrl, setAppUrl] = useState<string>(() => getPublicAppUrl());
-
-  useEffect(() => {
-    setAppUrl(getPublicAppUrl());
-    return subscribePublicAppUrl((newUrl) => setAppUrl(newUrl));
-  }, [isOpen]);
+  const appUrl = OFFICIAL_VERCEL_APP_URL;
 
   if (!isOpen) return null;
 
@@ -51,6 +46,77 @@ export const AppSharePromoModal: React.FC<AppSharePromoModalProps> = ({
       setCopiedKey(null);
     }, 2500);
   };
+
+  // Free Advertising Channels in Algeria
+  const freeAlgeriaChannels = [
+    {
+      id: 'ouedkniss',
+      name: '1. موقع واد كنيس (Ouedkniss - قسم الخدمات المجاني)',
+      badge: 'أكبر موقع في الجزائر 🔥',
+      badgeClass: 'bg-orange-500 text-white',
+      desc: 'افتح حساب مجاني في واد كنيس وضع إعلاناً في قسم "Services / خدمات" بعنوان: (تطبيق خدّام ديزاد لربط الحرفيين مع الزبائن في 58 ولاية). يزوره ملايين الجزائريين يومياً مجاناً.',
+      actionLabel: 'فتح قسم الخدمات في Ouedkniss',
+      actionUrl: 'https://www.ouedkniss.com/services',
+      adText: `🇩🇿 تطبيق خدّام ديزاد (Khadam DZ) — خدمات منزلية وحرفيين في 58 ولاية 🇩🇿
+محتاج سباك (Plombier)، كهربائي، دهان، بناء، مصلح مكيفات وثلاجات، أو نجار قريب منك؟
+أو أنت حرفي وتبحث عن زبائن يومياً في ولايتك بدون عمولة؟
+✅ نشر الطلبات للزبائن مجاني 100%
+✅ 50 نقطة هدية مجانية لكل حرفي يسجل اليوم
+📲 ادخل مباشرة عبر الرابط الرسمي:
+${appUrl}`
+    },
+    {
+      id: 'fb_groups_dz',
+      name: '2. مجموعات الفيسبوك الجزائرية الكبرى (Facebook Groups DZ)',
+      badge: 'أسرع انتشار مجاني 🚀',
+      badgeClass: 'bg-blue-600 text-white',
+      desc: 'انشر في مجموعات: (سكنات عدل AADL 3)، (بناء وديكور وترميم المنازل في الجزائر)، (حرفيين الجزائر 58 ولاية)، ومجموعات البيع والشراء لكل ولاية. نصيحة: انشر الإعلان مع صورة من التطبيق في التعليقات أيضاً.',
+      actionLabel: 'بحث مجموعات الحرفيين والبناء في فيسبوك',
+      actionUrl: 'https://www.facebook.com/search/groups/?q=%D8%AD%D8%B1%D9%81%D9%8A%D9%8A%D9%86%20%D8%A7%D9%84%D8%AC%D8%B2%D8%A7%D8%A6%D8%B1%20%D8%A8%D9%86%D8%A7%D8%A1%20%D9%88%D8%AF%D9%8A%D9%83%D9%88%D8%B1',
+      adText: `السلام عليكم خاوتي 🇩🇿
+لأصحاب سكنات عدل والترميم وأصحاب المهن الحرة في 58 ولاية:
+راهو متوفر تطبيق جزائري جديد اسمه "خدّام ديزاد - Khadam DZ" يربط الزبون مباشرة بالحرفي (ترصيص، كهرباء، صبيغة، جبس، تبريد، نجارة، بناء...) بلا سمسار وبلا عمولة!
+🎁 الحرفي كي يسجل عندو 50 نقطة هدية مجانية
+🏠 والزبون يحط الطلب تاعو باطل ويتصلوا بيه الحرفيين تاع ولايتو
+🔗 الرابط الرسمي المباشر:
+${appUrl}`
+    },
+    {
+      id: 'tiktok_reels_dz',
+      name: '3. تيك توك وريلز فيسبوك/إنستغرام (TikTok & Facebook Reels DZ)',
+      badge: 'آلاف المشاهدات مجاناً 🎥',
+      badgeClass: 'bg-pink-600 text-white',
+      desc: 'صوّر شاشة الهاتف لمدة 15 ثانية وأنت تتصفح طلبات الزبائن في تطبيق "خدّام ديزاد"، وضع هذا الوصف مع الهاشتاغات الجزائرية ليصل الفيديو لآلاف الحرفيين والمواطنين مجاناً.',
+      actionLabel: 'فتح TikTok للنشر',
+      actionUrl: 'https://www.tiktok.com/upload',
+      adText: `أول منصة جزائرية لربط الحرفيين مع الزبائن في 58 ولاية 🇩🇿🛠️
+سجل كحرفي واستفد من 50 نقطة هدية مجانية، أو انشر طلبك كزبون مجاناً!
+الرابط الرسمي: ${appUrl}
+#حرفيين_الجزائر #خدام_ديزاد #KhadamDZ #بريكولاج_الجزائر #سكنات_عدل3 #ترميم_منازل_الجزائر #الجزائر_58_ولاية #سباك_الجزائر #كهربائي_الجزائر`
+    },
+    {
+      id: 'fb_marketplace',
+      name: '4. متجر فيسبوك المجاني (Facebook Marketplace Algeria)',
+      badge: 'مجاني 100% محلياً 📍',
+      badgeClass: 'bg-indigo-600 text-white',
+      desc: 'ضع إعلاناً مجانياً في Facebook Marketplace بسعر 0 دج أو 100 دج بعنوان "خدمات حرفيين في جميع الولايات - تطبيق خدّام ديزاد" وحدد المدن الكبرى (الجزائر، وهران، قسنطينة، سطيف، البليدة...).',
+      actionLabel: 'فتح Facebook Marketplace',
+      actionUrl: 'https://www.facebook.com/marketplace/create/item',
+      adText: `خدمات صيانة وترميم منازل وحرفيين عبر 58 ولاية (تطبيق خدّام ديزاد Khadam DZ) 🇩🇿
+اطلب حرفي في ولايتك مجاناً أو سجل كحرفي محترف:
+${appUrl}`
+    },
+    {
+      id: 'google_maps_free',
+      name: '5. خرائط وبحث جوجل المجاني (Google Business Profile)',
+      badge: 'ظهور دائم في Google 🔍',
+      badgeClass: 'bg-emerald-600 text-white',
+      desc: 'سجل اسم منصتك "خدّام ديزاد - Khadam DZ" مجاناً في Google Business مع الرابط الرسمي، ليظهر التطبيق مجاناً لأي جزائري يبحث في جوجل عن سباك أو كهربائي أو حرفي.',
+      actionLabel: 'فتح Google Business مجاناً',
+      actionUrl: 'https://www.google.com/business/',
+      adText: `خدّام ديزاد - Khadam DZ | المنصة الجزائرية لربط الحرفيين وأصحاب المهن مع الزبائن عبر 58 ولاية: ${appUrl}`
+    }
+  ];
 
   // Ready-to-publish Algerian advertising copies
   const promoAds = [
@@ -70,7 +136,7 @@ export const AppSharePromoModal: React.FC<AppSharePromoModalProps> = ({
 ✅ شحن فوري للنقاط عبر بريدي موب (BaridiMob) والحساب البريدي CCP
 ✅ هدية ترحيبية: 50 نقطة مجانية فور التسجيل!
 
-📲 افتح الرابط وابدأ العمل اليوم:
+📲 افتح الرابط الرسمي وابدأ العمل اليوم:
 ${appUrl}`
     },
     {
@@ -104,12 +170,11 @@ ${appUrl}`
 إذا راك حرفي وسجلت اليوم، عندك 50 نقطة هدية مجانية 🎁
 وإذا راك زبون، حط طلبك مجاناً والحرفي يجيك لباب دارك!
 
-🔗 جرب التطبيق الآن مجاناً:
+🔗 الرابط الرسمي للتطبيق:
 ${appUrl}`
     }
   ];
 
-  // Quick Share Handlers
   const handleNativeShare = async () => {
     if (navigator.share) {
       try {
@@ -144,25 +209,29 @@ ${appUrl}`
         }`}
       >
         {/* Header */}
-        <div className={`p-4 border-b flex items-center justify-between shrink-0 ${
-          isDark ? 'border-gray-800 bg-[#161b2c]' : 'border-gray-200 bg-gradient-to-r from-emerald-50 via-teal-50 to-green-50'
-        }`}>
+        <div
+          className={`p-4 border-b flex items-center justify-between shrink-0 ${
+            isDark
+              ? 'border-gray-800 bg-[#161b2c]'
+              : 'border-gray-200 bg-gradient-to-r from-emerald-50 via-teal-50 to-green-50'
+          }`}
+        >
           <div className="flex items-center gap-2.5">
             <div className="w-10 h-10 rounded-2xl bg-gradient-to-tr from-emerald-600 via-teal-500 to-green-500 text-white flex items-center justify-center font-black shadow-md">
-              <Globe className="w-5 h-5 text-white" />
+              <Megaphone className="w-5 h-5 text-white" />
             </div>
             <div>
               <div className="flex items-center gap-2">
                 <h3 className={`font-black text-sm ${isDark ? 'text-white' : 'text-black'}`}>
-                  الرابط العام أونلاين وحل خطأ 403 للهواتف
+                  دليل الإشهار المجاني بالجزائر والرابط الرسمي
                 </h3>
                 <span className="text-[10px] font-black bg-emerald-500 text-black px-2 py-0.5 rounded-full flex items-center gap-1 shadow-xs">
                   <Sparkles className="w-2.5 h-2.5" />
-                  <span>تم الإصلاح ✓</span>
+                  <span>أونلاين 100%</span>
                 </span>
               </div>
               <p className={`text-[11px] font-bold ${isDark ? 'text-gray-300' : 'text-gray-700'}`}>
-                انسخ الرابط العام أو حمّل نسخة الهاتف المستقلة التي تعمل بدون خطأ 403
+                الرابط الرسمي الموحّد: {appUrl}
               </p>
             </div>
           </div>
@@ -171,7 +240,9 @@ ${appUrl}`
             type="button"
             onClick={onClose}
             className={`w-8 h-8 rounded-full border flex items-center justify-center transition active:scale-95 ${
-              isDark ? 'border-gray-700 text-white hover:bg-gray-800' : 'border-gray-300 text-black hover:bg-gray-200'
+              isDark
+                ? 'border-gray-700 text-white hover:bg-gray-800'
+                : 'border-gray-300 text-black hover:bg-gray-200'
             }`}
           >
             <X className="w-4 h-4" />
@@ -179,103 +250,263 @@ ${appUrl}`
         </div>
 
         {/* Navigation Tabs */}
-        <div className={`grid grid-cols-3 border-b text-xs font-black p-1.5 gap-1 shrink-0 ${
-          isDark ? 'border-gray-800 bg-[#121624]' : 'border-gray-200 bg-gray-100'
-        }`}>
+        <div
+          className={`grid grid-cols-5 border-b text-[10px] sm:text-[11px] font-black p-1.5 gap-1 shrink-0 ${
+            isDark ? 'border-gray-800 bg-[#121624]' : 'border-gray-200 bg-gray-100'
+          }`}
+        >
           <button
             type="button"
-            onClick={() => setActiveTab('link')}
-            className={`py-2 px-1 rounded-xl text-center transition flex items-center justify-center gap-1.5 ${
-              activeTab === 'link'
+            onClick={() => setActiveTab('video_15s')}
+            className={`py-2 px-1 rounded-xl text-center transition flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap ${
+              activeTab === 'video_15s'
                 ? 'bg-emerald-600 text-white shadow-xs'
-                : isDark ? 'text-gray-300 hover:text-white' : 'text-gray-700 hover:text-black'
+                : isDark
+                  ? 'text-gray-300 hover:text-white'
+                  : 'text-gray-700 hover:text-black'
             }`}
           >
-            <Globe className="w-3.5 h-3.5" />
-            <span>الرابط وحل 403</span>
+            <Video className="w-3.5 h-3.5 shrink-0" />
+            <span>فيديو إعلاني</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('free_dz_ads')}
+            className={`py-2 px-1 rounded-xl text-center transition flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap ${
+              activeTab === 'free_dz_ads'
+                ? 'bg-emerald-600 text-white shadow-xs'
+                : isDark
+                  ? 'text-gray-300 hover:text-white'
+                  : 'text-gray-700 hover:text-black'
+            }`}
+          >
+            <Megaphone className="w-3.5 h-3.5 shrink-0" />
+            <span>إشهار مجاني</span>
           </button>
 
           <button
             type="button"
             onClick={() => setActiveTab('ads')}
-            className={`py-2 px-1 rounded-xl text-center transition flex items-center justify-center gap-1.5 ${
+            className={`py-2 px-1 rounded-xl text-center transition flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap ${
               activeTab === 'ads'
                 ? 'bg-emerald-600 text-white shadow-xs'
-                : isDark ? 'text-gray-300 hover:text-white' : 'text-gray-700 hover:text-black'
+                : isDark
+                  ? 'text-gray-300 hover:text-white'
+                  : 'text-gray-700 hover:text-black'
             }`}
           >
-            <Megaphone className="w-3.5 h-3.5" />
-            <span>إشهارات جاهزة</span>
+            <Sparkles className="w-3.5 h-3.5 shrink-0" />
+            <span>نصوص جاهزة</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('link')}
+            className={`py-2 px-1 rounded-xl text-center transition flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap ${
+              activeTab === 'link'
+                ? 'bg-emerald-600 text-white shadow-xs'
+                : isDark
+                  ? 'text-gray-300 hover:text-white'
+                  : 'text-gray-700 hover:text-black'
+            }`}
+          >
+            <Globe className="w-3.5 h-3.5 shrink-0" />
+            <span>الرابط</span>
           </button>
 
           <button
             type="button"
             onClick={() => setActiveTab('qr')}
-            className={`py-2 px-1 rounded-xl text-center transition flex items-center justify-center gap-1.5 ${
+            className={`py-2 px-1 rounded-xl text-center transition flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap ${
               activeTab === 'qr'
                 ? 'bg-emerald-600 text-white shadow-xs'
-                : isDark ? 'text-gray-300 hover:text-white' : 'text-gray-700 hover:text-black'
+                : isDark
+                  ? 'text-gray-300 hover:text-white'
+                  : 'text-gray-700 hover:text-black'
             }`}
           >
-            <QrCode className="w-3.5 h-3.5" />
-            <span>رمز QR كود</span>
+            <QrCode className="w-3.5 h-3.5 shrink-0" />
+            <span>رمز QR</span>
           </button>
         </div>
 
         {/* Content Body */}
         <div className="p-4 space-y-4 overflow-y-auto flex-1">
-          {/* TAB 1: Link & 403 Fix */}
-          {activeTab === 'link' && (
-            <div className="space-y-4">
-              {/* SOLUTION 1: Standalone Mobile App (Works 100% on ANY phone without 403) */}
-              <div className={`p-4 rounded-2xl border-2 space-y-3 ${
-                isDark
-                  ? 'bg-gradient-to-br from-emerald-950/60 via-teal-950/30 to-gray-900 border-emerald-500/60'
-                  : 'bg-gradient-to-br from-emerald-50 via-teal-50 to-green-50 border-emerald-400'
-              }`}>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500 text-black text-[10px] font-black">
-                    <ShieldCheck className="w-3.5 h-3.5" />
-                    <span>الحل الفوري النهائي لخطأ 403 على الهواتف الأخرى ⚡</span>
-                  </span>
-                  <span className="text-[10px] font-mono font-bold text-emerald-500">يعمل 100%</span>
-                </div>
+          {activeTab === 'video_15s' && (
+            <PromoVideo15sStudio appUrl={appUrl} isDark={isDark} />
+          )}
 
-                <div className="space-y-1">
-                  <h4 className={`text-sm font-black ${isDark ? 'text-white' : 'text-black'}`}>
-                    📦 حمّل كافة ملفات المشروع الحقيقية لـ GitHub (khadam-dz-real-source.zip)
-                  </h4>
-                  <p className={`text-[11px] font-bold leading-relaxed ${isDark ? 'text-gray-200' : 'text-gray-800'}`}>
-                    ملفات الكود المصدري الحقيقية 100% من القرص مباشرة (<code>src/*</code>، <code>server.ts</code>، <code>package.json</code>، <code>.github/workflows/deploy.yml</code>) بدون أي ملفات وهمية، جاهزة للرفع على GitHub Pages أو Vercel أو Render!
-                  </p>
-                </div>
-
-                <a
-                  href="/download/github-source.zip"
-                  download="khadam-dz-real-source.zip"
-                  className="w-full py-3 px-4 rounded-2xl bg-gradient-to-r from-emerald-500 via-teal-500 to-green-500 hover:from-emerald-600 hover:to-green-600 text-black font-black text-xs flex items-center justify-center gap-2 shadow-lg transition active:scale-98 cursor-pointer"
-                >
-                  <Download className="w-4 h-4" />
-                  <span>تحميل ملفات المشروع الحقيقية كاملة (ZIP لـ GitHub)</span>
-                </a>
+          {/* TAB 1: Free Advertising Channels in Algeria */}
+          {activeTab === 'free_dz_ads' && (
+            <div className="space-y-3.5">
+              <div
+                className={`p-3 rounded-2xl border text-xs font-bold leading-relaxed ${
+                  isDark
+                    ? 'bg-emerald-950/40 border-emerald-500/40 text-emerald-100'
+                    : 'bg-emerald-50 border-emerald-300 text-emerald-950'
+                }`}
+              >
+                🇩🇿 <strong>أفضل 5 قنوات إشهار مجاني 100% للتطبيق في الجزائر:</strong> كل قناة مرفقة بنص إشهاري جزائري جاهز بالرابط الرسمي (<code>{appUrl}</code>) وزر فتح مباشر.
               </div>
 
-              {/* SOLUTION 2: Live Cloudflare Public Tunnel URL (Works for everyone on Messenger/WhatsApp) */}
+              {freeAlgeriaChannels.map((ch) => (
+                <div
+                  key={ch.id}
+                  className={`p-3.5 rounded-2xl border space-y-2.5 ${
+                    isDark ? 'bg-gray-900/90 border-gray-700' : 'bg-white border-gray-300 shadow-xs'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <h4 className={`text-xs font-black ${isDark ? 'text-white' : 'text-black'}`}>
+                      {ch.name}
+                    </h4>
+                    <span className={`text-[10px] font-black px-2 py-0.5 rounded-full ${ch.badgeClass}`}>
+                      {ch.badge}
+                    </span>
+                  </div>
+
+                  <p className={`text-[11px] font-bold leading-relaxed ${isDark ? 'text-gray-300' : 'text-gray-700'}`}>
+                    {ch.desc}
+                  </p>
+
+                  <div
+                    className={`p-2.5 rounded-xl border text-[11px] font-mono leading-relaxed whitespace-pre-line select-all ${
+                      isDark ? 'bg-black/50 border-gray-800 text-gray-200' : 'bg-gray-50 border-gray-200 text-gray-900'
+                    }`}
+                  >
+                    {ch.adText}
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 pt-0.5">
+                    <button
+                      type="button"
+                      onClick={() => copyText(ch.adText, ch.id)}
+                      className="py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs flex items-center justify-center gap-1.5 transition active:scale-95 cursor-pointer"
+                    >
+                      {copiedKey === ch.id ? (
+                        <>
+                          <Check className="w-3.5 h-3.5" />
+                          <span>تم نسخ الإعلان مع الرابط ✓</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="w-3.5 h-3.5" />
+                          <span>1️⃣ نسخ نص الإعلان</span>
+                        </>
+                      )}
+                    </button>
+
+                    <a
+                      href={ch.actionUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="py-2 px-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-black text-xs flex items-center justify-center gap-1.5 transition active:scale-95 no-underline"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5 text-emerald-400" />
+                      <span>2️⃣ {ch.actionLabel}</span>
+                    </a>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* TAB 2: Ready-to-copy Promo Ads */}
+          {activeTab === 'ads' && (
+            <div className="space-y-4">
+              <div
+                className={`text-xs font-bold leading-relaxed p-3 rounded-2xl border ${
+                  isDark
+                    ? 'bg-emerald-950/30 border-emerald-500/30 text-emerald-200'
+                    : 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                }`}
+              >
+                💡 <strong>نصوص إعلانية جاهزة بالرابط الرسمي ({appUrl}):</strong> انسخ البوست والصقه مباشرة في مجموعات الفيسبوك أو الواتساب!
+              </div>
+
+              {promoAds.map((ad) => (
+                <div
+                  key={ad.id}
+                  className={`p-3.5 rounded-2xl border space-y-2.5 transition ${
+                    isDark ? 'bg-gray-900/80 border-gray-700' : 'bg-white border-gray-300 shadow-xs'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className={`text-[10px] font-black px-2 py-0.5 rounded-full ${ad.badgeColor}`}>
+                      {ad.badge}
+                    </span>
+                    <span className={`text-[10px] font-bold ${isDark ? 'text-gray-400' : 'text-gray-600'}`}>
+                      {ad.target}
+                    </span>
+                  </div>
+
+                  <h4 className={`text-xs font-black ${isDark ? 'text-white' : 'text-black'}`}>
+                    {ad.title}
+                  </h4>
+
+                  <div
+                    className={`p-2.5 rounded-xl border text-[11px] font-mono leading-relaxed whitespace-pre-line select-all ${
+                      isDark ? 'bg-black/40 border-gray-800 text-gray-300' : 'bg-gray-50 border-gray-200 text-gray-800'
+                    }`}
+                  >
+                    {ad.content}
+                  </div>
+
+                  <div className="flex items-center gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => copyText(ad.content, ad.id)}
+                      className="flex-1 py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs flex items-center justify-center gap-1.5 transition active:scale-95 shadow-xs cursor-pointer"
+                    >
+                      {copiedKey === ad.id ? (
+                        <>
+                          <Check className="w-3.5 h-3.5 text-white" />
+                          <span>تم نسخ نص الإشهار مع الرابط ✓</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="w-3.5 h-3.5 text-white" />
+                          <span>نسخ نص الإشهار مع الرابط كامل</span>
+                        </>
+                      )}
+                    </button>
+
+                    <a
+                      href={`https://wa.me/?text=${encodeURIComponent(ad.content)}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="p-2 rounded-xl border border-emerald-500/40 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/10 transition active:scale-95 cursor-pointer"
+                      title="مشاركة هذا الإعلان في واتساب مباشرة"
+                    >
+                      <MessageCircle className="w-4 h-4" />
+                    </a>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* TAB 3: Official Link */}
+          {activeTab === 'link' && (
+            <div className="space-y-4">
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
                   <label className={`block text-xs font-black ${isDark ? 'text-white' : 'text-black'}`}>
-                    🔗 الرابط العالمي المباشر للجميع (Cloudflare Tunnel بدون 403 أو 404):
+                    🔗 الرابط الرسمي الدائم للمنصة (مربوط أونلاين بـ Firebase Firestore):
                   </label>
                   <span className="text-[10px] font-black text-emerald-500 flex items-center gap-1">
                     <CheckCircle2 className="w-3 h-3" />
-                    <span>يعمل عند الجميع ✓</span>
+                    <span>ثابت ودائم ✓</span>
                   </span>
                 </div>
 
-                <div className={`p-2.5 rounded-2xl border flex items-center justify-between gap-2 ${
-                  isDark ? 'bg-gray-900 border-gray-700' : 'bg-gray-50 border-gray-300'
-                }`}>
-                  <div className="flex-1 font-mono text-xs font-bold truncate text-emerald-600 dark:text-emerald-400 dir-ltr select-all">
+                <div
+                  className={`p-3 rounded-2xl border-2 border-emerald-500 flex items-center justify-between gap-2 ${
+                    isDark ? 'bg-gray-900' : 'bg-emerald-50/60'
+                  }`}
+                >
+                  <div className="flex-1 font-mono text-xs font-black truncate text-emerald-600 dark:text-emerald-400 dir-ltr select-all">
                     {appUrl}
                   </div>
                   <button
@@ -291,46 +522,26 @@ ${appUrl}`
                     ) : (
                       <>
                         <Copy className="w-3.5 h-3.5 text-white" />
-                        <span>نسخ الرابط العام</span>
+                        <span>نسخ الرابط الرسمي</span>
                       </>
                     )}
                   </button>
                 </div>
 
-                {/* Guide Box explaining how to unlock ais-pre in AI Studio */}
-                <div className={`p-3 rounded-2xl border text-[11px] font-bold space-y-1.5 leading-relaxed ${
-                  isDark ? 'bg-amber-950/30 border-amber-500/40 text-amber-200' : 'bg-amber-50 border-amber-300 text-amber-900'
-                }`}>
-                  <div className="font-black text-xs flex items-center gap-1.5 text-amber-500">
-                    <Flame className="w-4 h-4 shrink-0" />
-                    <span>مهم جداً لفتح الرابط على الهواتف الأخرى بدون خطأ 403:</span>
+                <div
+                  className={`p-3 rounded-2xl border text-[11px] font-bold space-y-1.5 leading-relaxed ${
+                    isDark
+                      ? 'bg-emerald-950/30 border-emerald-500/40 text-emerald-200'
+                      : 'bg-emerald-50 border-emerald-300 text-emerald-900'
+                  }`}
+                >
+                  <div className="font-black text-xs flex items-center gap-1.5 text-emerald-500">
+                    <ShieldCheck className="w-4 h-4 shrink-0" />
+                    <span>تم إلغاء رابط trycloudflare المؤقت نهائياً:</span>
                   </div>
                   <p>
-                    1️⃣ <strong>لتفعيل الرابط العام لكل الهواتف:</strong> اضغط على زر <strong>المشاركة (Share 🔗) أو النشر (Deploy 🚀)</strong> الموجود في الشريط العلوي لصفحة Google AI Studio (فوق شاشة التطبيق) وفعّل خيار <strong>Public / Anyone with the link</strong>.
+                    الرابط الرسمي المعتمد للنشر والإشهار هو <strong>{appUrl}</strong> فقط، وهو مربوط مباشرة بقاعدة بيانات <strong>Google Firebase Firestore</strong> لمزامنة الطلبات والحرفيين أونلاين بين جميع الهواتف في الوقت الفعلي.
                   </p>
-                  <p>
-                    2️⃣ <strong>أو لفتحه على هاتفك الثاني مباشرة:</strong> سجل الدخول في متصفح الهاتف بنفس حسابك (<strong>teniniilhem@gmail.com</strong>) أو استخدم <strong>زر تحميل التطبيق المستقل (Khadam-DZ-App.html)</strong> أعلاه ليعمل بدون إيميل نهائياً!
-                  </p>
-                </div>
-              </div>
-
-              {/* Developer / Owner Direct Link (for same Google account) */}
-              <div className={`p-3 rounded-2xl border space-y-1.5 ${
-                isDark ? 'bg-gray-900/60 border-gray-800' : 'bg-gray-50 border-gray-200'
-              }`}>
-                <div className="flex items-center justify-between">
-                  <span className="font-black text-[11px]">رابط المعاينة المباشر (للأجهزة المسجلة بإيميلك):</span>
-                  <button
-                    type="button"
-                    onClick={() => copyText(DEV_PREVIEW_URL, 'dev_url')}
-                    className="px-2.5 py-1 rounded-lg bg-gray-800 hover:bg-gray-700 text-white font-black text-[10px] flex items-center gap-1 cursor-pointer"
-                  >
-                    {copiedKey === 'dev_url' ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
-                    <span>{copiedKey === 'dev_url' ? 'تم النسخ' : 'نسخ رابط المالك'}</span>
-                  </button>
-                </div>
-                <div className="font-mono text-[10px] text-gray-400 truncate dir-ltr select-all">
-                  {DEV_PREVIEW_URL}
                 </div>
               </div>
 
@@ -381,11 +592,12 @@ ${appUrl}`
                 </div>
               </div>
 
-              {/* Install / Download Card */}
               {onOpenPlayStore && (
-                <div className={`p-3.5 rounded-2xl border flex items-center justify-between gap-3 ${
-                  isDark ? 'bg-gray-800/60 border-gray-700 text-white' : 'bg-gray-50 border-gray-300 text-black'
-                }`}>
+                <div
+                  className={`p-3.5 rounded-2xl border flex items-center justify-between gap-3 ${
+                    isDark ? 'bg-gray-800/60 border-gray-700 text-white' : 'bg-gray-50 border-gray-300 text-black'
+                  }`}
+                >
                   <div className="flex items-center gap-2.5">
                     <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-emerald-600 to-sky-500 text-white flex items-center justify-center shrink-0">
                       <Smartphone className="w-5 h-5" />
@@ -410,10 +622,11 @@ ${appUrl}`
                 </div>
               )}
 
-              {/* Official Privacy Policy Link Card */}
-              <div className={`p-3 rounded-2xl border flex items-center justify-between gap-2.5 ${
-                isDark ? 'bg-gray-900/60 border-gray-800' : 'bg-gray-50 border-gray-200'
-              }`}>
+              <div
+                className={`p-3 rounded-2xl border flex items-center justify-between gap-2.5 ${
+                  isDark ? 'bg-gray-900/60 border-gray-800' : 'bg-gray-50 border-gray-200'
+                }`}
+              >
                 <div className="flex items-center gap-2 truncate">
                   <div className="w-8 h-8 rounded-xl bg-emerald-500/15 text-emerald-500 flex items-center justify-center shrink-0">
                     <FileText className="w-4 h-4" />
@@ -435,104 +648,23 @@ ${appUrl}`
                     {copiedKey === 'privacy_url' ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
                     <span>{copiedKey === 'privacy_url' ? 'تم النسخ' : 'نسخ الرابط'}</span>
                   </button>
-                  <a
-                    href="/privacy"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className={`p-1.5 rounded-lg border hover:bg-gray-200 dark:hover:bg-gray-800 transition ${
-                      isDark ? 'border-gray-700 text-gray-300' : 'border-gray-300 text-gray-700'
-                    }`}
-                    title="فتح صفحة سياسة الخصوصية"
-                  >
-                    <ExternalLink className="w-3.5 h-3.5" />
-                  </a>
                 </div>
               </div>
             </div>
           )}
 
-          {/* TAB 2: Ready-to-copy Promo Ads */}
-          {activeTab === 'ads' && (
-            <div className="space-y-4">
-              <div className={`text-xs font-bold leading-relaxed p-3 rounded-2xl border ${
-                isDark ? 'bg-emerald-950/30 border-emerald-500/30 text-emerald-200' : 'bg-emerald-50 border-emerald-200 text-emerald-900'
-              }`}>
-                💡 <strong>نصوص إعلانية جاهزة للنشر بالرابط العام المُصحح:</strong> اضغط على زر &quot;نسخ نص الإشهار مع الرابط&quot; والصق البوست مباشرة في مجموعات الفيسبوك أو الواتساب!
-              </div>
-
-              {promoAds.map((ad) => (
-                <div
-                  key={ad.id}
-                  className={`p-3.5 rounded-2xl border space-y-2.5 transition ${
-                    isDark ? 'bg-gray-900/80 border-gray-700' : 'bg-white border-gray-300 shadow-xs'
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className={`text-[10px] font-black px-2 py-0.5 rounded-full ${ad.badgeColor}`}>
-                      {ad.badge}
-                    </span>
-                    <span className={`text-[10px] font-bold ${isDark ? 'text-gray-400' : 'text-gray-600'}`}>
-                      {ad.target}
-                    </span>
-                  </div>
-
-                  <h4 className={`text-xs font-black ${isDark ? 'text-white' : 'text-black'}`}>
-                    {ad.title}
-                  </h4>
-
-                  <div className={`p-2.5 rounded-xl border text-[11px] font-mono leading-relaxed whitespace-pre-line select-all ${
-                    isDark ? 'bg-black/40 border-gray-800 text-gray-300' : 'bg-gray-50 border-gray-200 text-gray-800'
-                  }`}>
-                    {ad.content}
-                  </div>
-
-                  <div className="flex items-center gap-2 pt-1">
-                    <button
-                      type="button"
-                      onClick={() => copyText(ad.content, ad.id)}
-                      className="flex-1 py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs flex items-center justify-center gap-1.5 transition active:scale-95 shadow-xs cursor-pointer"
-                    >
-                      {copiedKey === ad.id ? (
-                        <>
-                          <Check className="w-3.5 h-3.5 text-white" />
-                          <span>تم نسخ نص الإشهار مع الرابط ✓</span>
-                        </>
-                      ) : (
-                        <>
-                          <Copy className="w-3.5 h-3.5 text-white" />
-                          <span>نسخ نص الإشهار مع الرابط كامل</span>
-                        </>
-                      )}
-                    </button>
-
-                    <a
-                      href={`https://wa.me/?text=${encodeURIComponent(ad.content)}`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="p-2 rounded-xl border border-emerald-500/40 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/10 transition active:scale-95 cursor-pointer"
-                      title="مشاركة هذا الإعلان في واتساب مباشرة"
-                    >
-                      <MessageCircle className="w-4 h-4" />
-                    </a>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-
-          {/* TAB 3: QR Code for Easy Mobile Camera Scan */}
+          {/* TAB 4: QR Code */}
           {activeTab === 'qr' && (
             <div className="space-y-4 text-center py-2">
               <div className="space-y-1">
                 <h4 className={`text-sm font-black ${isDark ? 'text-white' : 'text-black'}`}>
-                  امسح الرمز أو حمّل تطبيق الهاتف المستقل
+                  امسح الرمز لفتح الرابط الرسمي للمنصة
                 </h4>
                 <p className={`text-xs font-bold ${isDark ? 'text-gray-300' : 'text-gray-700'}`}>
-                  الرابط العام: <span className="font-mono text-emerald-500">{appUrl}</span>
+                  الرابط الرسمي: <span className="font-mono text-emerald-500">{appUrl}</span>
                 </p>
               </div>
 
-              {/* Render High Fidelity SVG QR Code */}
               <div className="p-4 rounded-3xl bg-white max-w-[220px] mx-auto shadow-xl border-4 border-emerald-500">
                 <svg
                   className="w-full h-auto aspect-square"
@@ -571,7 +703,17 @@ ${appUrl}`
                   <rect x="165" y="75" width="12" height="12" fill="#111827" rx="2" />
 
                   <circle cx="100" cy="100" r="18" fill="#10b981" />
-                  <text x="100" y="105" fontFamily="sans-serif" fontSize="12" fontWeight="900" fill="#ffffff" textAnchor="middle">DZ</text>
+                  <text
+                    x="100"
+                    y="105"
+                    fontFamily="sans-serif"
+                    fontSize="12"
+                    fontWeight="900"
+                    fill="#ffffff"
+                    textAnchor="middle"
+                  >
+                    DZ
+                  </text>
 
                   <rect x="75" y="120" width="12" height="12" fill="#111827" rx="2" />
                   <rect x="95" y="120" width="12" height="12" fill="#111827" rx="2" />
@@ -597,41 +739,34 @@ ${appUrl}`
                   {copiedKey === 'qr_url' ? (
                     <>
                       <Check className="w-3.5 h-3.5 text-white" />
-                      <span>تم نسخ الرابط العام ✓</span>
+                      <span>تم نسخ الرابط الرسمي ✓</span>
                     </>
                   ) : (
                     <>
                       <Copy className="w-3.5 h-3.5 text-white" />
-                      <span>نسخ الرابط العام</span>
+                      <span>نسخ الرابط الرسمي ({appUrl})</span>
                     </>
                   )}
                 </button>
-
-                <a
-                  href="/download/github-source.zip"
-                  download="khadam-dz-real-source.zip"
-                  className="w-full py-2.5 px-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-black text-xs flex items-center justify-center gap-1.5 transition active:scale-95 shadow-xs cursor-pointer"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                  <span>تحميل الكود المصدري الحقيقي لـ GitHub (ZIP)</span>
-                </a>
               </div>
             </div>
           )}
         </div>
 
         {/* Footer */}
-        <div className={`p-3.5 border-t flex items-center justify-between text-xs font-bold shrink-0 ${
-          isDark ? 'border-gray-800 bg-[#121624] text-gray-400' : 'border-gray-200 bg-gray-50 text-gray-700'
-        }`}>
+        <div
+          className={`p-3.5 border-t flex items-center justify-between text-xs font-bold shrink-0 ${
+            isDark ? 'border-gray-800 bg-[#121624] text-gray-400' : 'border-gray-200 bg-gray-50 text-gray-700'
+          }`}
+        >
           <div className="flex items-center gap-1.5">
             <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-            <span>المنصة نشطة وتعمل على مدار 24 ساعة في 58 ولاية</span>
+            <span>مربوط أونلاين بـ Google Firebase في 58 ولاية</span>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="px-3 py-1 rounded-lg border border-gray-300 dark:border-gray-700 font-black text-xs hover:bg-gray-100 dark:hover:bg-gray-800 transition"
+            className="px-3 py-1 rounded-lg border border-gray-300 dark:border-gray-700 font-black text-xs hover:bg-gray-100 dark:hover:bg-gray-800 transition cursor-pointer"
           >
             إغلاق
           </button>

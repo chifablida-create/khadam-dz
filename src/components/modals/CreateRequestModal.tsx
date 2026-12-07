@@ -1,13 +1,15 @@
-import React, { useState } from 'react';
-import { X, PlusCircle, Flame, Check } from 'lucide-react';
+import React, { useState, useRef } from 'react';
+import { X, PlusCircle, Flame, Check, Camera, Image as ImageIcon, Trash2 } from 'lucide-react';
 import { RequestItem } from '../../types';
 import { CRAFTS_LIST, WILAYAS_DZ, getCraftIcon } from '../../data/constants';
 import { isCraftsmanAdInCustomerFeed } from '../../supabase.js';
+import { uploadKhadamImage } from '../../utils/imageCompressor';
 
 interface CreateRequestModalProps {
   isOpen: boolean;
   onClose: () => void;
   onCreateRequest: (req: RequestItem) => void;
+  onSwitchToCraftsmanRegister?: () => void;
   isDark: boolean;
 }
 
@@ -15,6 +17,7 @@ export const CreateRequestModal: React.FC<CreateRequestModalProps> = ({
   isOpen,
   onClose,
   onCreateRequest,
+  onSwitchToCraftsmanRegister,
   isDark
 }) => {
   const [craft, setCraft] = useState<string>('بلومبي');
@@ -23,23 +26,47 @@ export const CreateRequestModal: React.FC<CreateRequestModalProps> = ({
   const [desc, setDesc] = useState<string>('');
   const [phone, setPhone] = useState<string>('');
   const [priority, setPriority] = useState<boolean>(false);
+  const [photoUrl, setPhotoUrl] = useState<string>('');
+  const [photoMediaUrl, setPhotoMediaUrl] = useState<string>('');
+  const [isUploadingPhoto, setIsUploadingPhoto] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   if (!isOpen) return null;
+
+  const handlePhotoSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setErrorMsg(null);
+    setIsUploadingPhoto(true);
+    try {
+      const res = await uploadKhadamImage(file);
+      setPhotoUrl(res.dataUrl);
+      setPhotoMediaUrl(res.mediaUrl || '');
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'تعذر تجهيز الصورة، يرجى اختيار صورة أخرى.');
+    } finally {
+      setIsUploadingPhoto(false);
+      if (fileInputRef.current) fileInputRef.current.value = '';
+    }
+  };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
-    const normalizedPhone = phone
+    const normalizedInput = phone
       .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
       .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
       .trim();
-    const cleanPhone = normalizedPhone.replace(/\s+/g, '');
-    if (!title.trim() || !desc.trim() || !cleanPhone) {
+    let cleanDigits = normalizedInput.replace(/\D/g, '').replace(/^(?:00)?2130?/, '0');
+    if (/^[567]\d{8}$/.test(cleanDigits)) {
+      cleanDigits = `0${cleanDigits}`;
+    }
+    if (!title.trim() || !desc.trim() || !normalizedInput) {
       setErrorMsg('يرجى ملء جميع الحقول المطلوبة ورقم الهاتف.');
       return;
     }
-    if (!/^0[567]\d{8}$/.test(cleanPhone) && cleanPhone.replace(/\D/g, '').length < 8) {
+    if (!/^0[2-7]\d{7,8}$/.test(cleanDigits) && cleanDigits.length < 9) {
       setErrorMsg('يرجى إدخال رقم هاتف جزائري صحيح (مثال: 0550123456).');
       return;
     }
@@ -56,11 +83,13 @@ export const CreateRequestModal: React.FC<CreateRequestModalProps> = ({
       wilaya,
       title: title.trim(),
       desc: desc.trim(),
-      phone: normalizedPhone,
+      phone: cleanDigits,
       createdAt: Date.now(),
       priority,
       status: 'open',
-      isCustomerOwn: true
+      isCustomerOwn: true,
+      ...(photoUrl ? { photoUrl } : {}),
+      ...(photoMediaUrl ? { photoMediaUrl } : {})
     };
 
     onCreateRequest(newReq);
@@ -68,6 +97,8 @@ export const CreateRequestModal: React.FC<CreateRequestModalProps> = ({
     setDesc('');
     setPhone('');
     setPriority(false);
+    setPhotoUrl('');
+    setPhotoMediaUrl('');
     setErrorMsg(null);
     onClose();
   };
@@ -110,13 +141,24 @@ export const CreateRequestModal: React.FC<CreateRequestModalProps> = ({
         {/* Form Body */}
         <form onSubmit={handleSubmit} className="p-4 overflow-y-auto space-y-3.5 flex-1">
           <div
-            className={`p-2.5 rounded-xl border text-[11px] font-black leading-relaxed ${
+            className={`p-3 rounded-2xl border space-y-2 ${
               isDark
-                ? 'bg-emerald-950/50 border-emerald-500/40 text-emerald-300'
+                ? 'bg-emerald-950/50 border-emerald-500/40 text-emerald-200'
                 : 'bg-emerald-50 border-emerald-300 text-emerald-950'
             }`}
           >
-            📌 هذه الاستمارة خاصة بالزبائن فقط لطلب خدمة أو تصليح. الحرفي لا يُنشر هنا ولا يُكشف بالنقاط (لتسجيل حسابك كحرفي انتقل إلى تبويب &quot;حسابي&quot;).
+            <div className="text-[11px] font-black leading-relaxed">
+              📌 هذه الاستمارة خاصة بالزبائن فقط لطلب خدمة أو تصليح، ويُمنع تماماً نشر إعلانات الحرفيين هنا.
+            </div>
+            {onSwitchToCraftsmanRegister && (
+              <button
+                type="button"
+                onClick={onSwitchToCraftsmanRegister}
+                className="w-full py-2 px-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-black text-[11px] font-black transition cursor-pointer shadow-xs"
+              >
+                👷 هل أنت حرفي؟ اضغط هنا للتسجيل كحرفي (+50ن مجاناً)
+              </button>
+            )}
           </div>
           {/* Craft & Wilaya */}
           <div className="grid grid-cols-2 gap-2.5">
@@ -211,6 +253,83 @@ export const CreateRequestModal: React.FC<CreateRequestModalProps> = ({
             <span className={`text-[10px] font-bold mt-1 block ${isDark ? 'text-gray-300' : 'text-gray-800'}`}>
               سيظهر رقمك فقط للحرفيين المعتمدين الراغبين في أداء الخدمة.
             </span>
+          </div>
+
+          {/* Optional Problem Photo Upload */}
+          <div
+            className={`p-3 rounded-2xl border space-y-2 ${
+              isDark ? 'bg-gray-900/60 border-gray-700' : 'bg-slate-50 border-slate-300'
+            }`}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <label className={`text-xs font-black flex items-center gap-1.5 ${isDark ? 'text-white' : 'text-black'}`}>
+                <Camera className="w-4 h-4 text-sky-500" />
+                <span>صورة توضيحية للمشكل ليراها الحرفي (اختياري)</span>
+              </label>
+              {photoUrl && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPhotoUrl('');
+                    setPhotoMediaUrl('');
+                  }}
+                  className="text-[11px] font-black text-rose-600 dark:text-rose-400 inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>إزالة</span>
+                </button>
+              )}
+            </div>
+
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/*"
+              onChange={handlePhotoSelect}
+              className="hidden"
+            />
+
+            {photoUrl ? (
+              <div className="space-y-2">
+                <div className="relative rounded-xl overflow-hidden border border-slate-300 dark:border-gray-700 bg-black/5">
+                  <img
+                    src={photoUrl}
+                    alt="صورة المشكل المرفقة"
+                    className="w-full max-h-48 object-cover"
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  disabled={isUploadingPhoto}
+                  className={`w-full py-2 rounded-xl border text-[11px] font-black transition cursor-pointer ${
+                    isDark
+                      ? 'bg-gray-800 border-gray-700 text-sky-300 hover:bg-gray-700'
+                      : 'bg-white border-slate-300 text-sky-700 hover:bg-slate-100'
+                  }`}
+                >
+                  تغيير الصورة المختارة
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                disabled={isUploadingPhoto}
+                className={`w-full py-3 px-3 rounded-xl border-2 border-dashed flex items-center justify-center gap-2 text-xs font-black transition cursor-pointer ${
+                  isDark
+                    ? 'border-gray-700 bg-gray-800/60 text-gray-200 hover:border-sky-500'
+                    : 'border-slate-300 bg-white text-slate-700 hover:border-sky-500'
+                }`}
+              >
+                <ImageIcon className="w-4 h-4 text-sky-500" />
+                <span>
+                  {isUploadingPhoto
+                    ? 'جارٍ ضغط وتجهيز الصورة...'
+                    : 'إرفاق صورة للمشكل أو المكان (اختياري)'}
+                </span>
+              </button>
+            )}
           </div>
 
           {/* Priority Checkbox */}

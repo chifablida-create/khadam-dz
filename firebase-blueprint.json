@@ -1,0 +1,379 @@
+{
+  "entities": {
+    "Craftsman": {
+      "title": "Craftsman",
+      "description": "Registered craftsman profile in Khadam DZ across 58 Algerian wilayas.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique craftsman identifier",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "description": "Craftsman full name",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "craft": {
+          "type": "string",
+          "description": "Craft specialty (e.g. سباك, كهربائي)",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "wilaya": {
+          "type": "string",
+          "description": "Algerian wilaya name",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "phone": {
+          "type": "string",
+          "description": "Craftsman contact phone number",
+          "minLength": 4,
+          "maxLength": 40
+        },
+        "points": {
+          "type": "number",
+          "description": "Current points balance"
+        },
+        "baseAvg": {
+          "type": "number",
+          "description": "Average rating from 0 to 5"
+        },
+        "baseCount": {
+          "type": "number",
+          "description": "Total reviews count"
+        },
+        "complaints": {
+          "type": "number",
+          "description": "Number of complaints"
+        },
+        "isVerified": {
+          "type": "boolean",
+          "description": "Whether the craftsman is verified"
+        },
+        "isVip": {
+          "type": "boolean",
+          "description": "Whether the craftsman has VIP status"
+        },
+        "status": {
+          "type": "string",
+          "description": "Account status",
+          "enum": ["active", "suspended"]
+        },
+        "portfolioUpdatedAt": {
+          "type": "number",
+          "description": "Timestamp of last work portfolio update by the craftsman owner"
+        },
+        "workPhotosCount": {
+          "type": "number",
+          "description": "Count of uploaded craftsman work showcase photos (0 to 3)"
+        }
+      },
+      "required": ["id", "name", "craft", "wilaya", "phone", "points"]
+    },
+    "ServiceRequest": {
+      "title": "ServiceRequest",
+      "description": "Customer service request posted in Khadam DZ.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique request identifier",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "description": "Request title",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "desc": {
+          "type": "string",
+          "description": "Request description",
+          "maxLength": 600
+        },
+        "craft": {
+          "type": "string",
+          "description": "Required craft specialty",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "wilaya": {
+          "type": "string",
+          "description": "Algerian wilaya",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "phone": {
+          "type": "string",
+          "description": "Customer phone number",
+          "minLength": 4,
+          "maxLength": 40
+        },
+        "priority": {
+          "type": "boolean",
+          "description": "Whether the request is marked urgent/priority"
+        },
+        "status": {
+          "type": "string",
+          "description": "Current request status",
+          "enum": ["open", "in_progress", "completed"]
+        },
+        "createdAt": {
+          "type": "number",
+          "description": "Creation epoch timestamp in ms"
+        },
+        "isCustomerOwn": {
+          "type": "boolean",
+          "description": "Whether created by customer directly"
+        },
+        "revealedByCraftsmanName": {
+          "type": "string",
+          "description": "Name of craftsman who clicked or revealed the customer request",
+          "maxLength": 120
+        },
+        "agreedByCraftsmanName": {
+          "type": "string",
+          "description": "Name of craftsman who agreed with the customer",
+          "maxLength": 120
+        },
+        "isAgreed": {
+          "type": "boolean",
+          "description": "Whether a craftsman has agreed with the customer on this request"
+        },
+        "agreementTimeNote": {
+          "type": "string",
+          "description": "Time or schedule of agreement written by the craftsman",
+          "maxLength": 200
+        },
+        "agreementScheduledAt": {
+          "type": "number",
+          "description": "Scheduled agreement timestamp in ms"
+        },
+        "agreementReminderMinutes": {
+          "type": "number",
+          "description": "Minutes before scheduled agreement to trigger in-app reminder"
+        },
+        "cancellationReason": {
+          "type": "string",
+          "description": "Reason for cancelling the agreement written by the craftsman",
+          "maxLength": 200
+        },
+        "customerRatingStars": {
+          "type": "number",
+          "description": "Star rating from 1 to 5 given by the customer upon work completion"
+        },
+        "customerRatingComment": {
+          "type": "string",
+          "description": "Short review comment written by the customer upon work completion",
+          "maxLength": 300
+        },
+        "customerRatedAt": {
+          "type": "number",
+          "description": "Timestamp when the customer submitted the rating"
+        },
+        "dialogueJson": {
+          "type": "string",
+          "description": "Serialized JSON array of customer-craftsman-admin dialogue messages",
+          "maxLength": 20000
+        },
+        "photoMediaUrl": {
+          "type": "string",
+          "description": "Optional customer problem photo URL/path (never raw base64)",
+          "maxLength": 500
+        }
+      },
+      "required": ["id", "title", "desc", "craft", "wilaya", "phone", "status", "createdAt"]
+    },
+    "CraftsmanRating": {
+      "title": "CraftsmanRating",
+      "description": "Star rating and short review comment submitted by a customer for a craftsman after completing work.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique rating identifier",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "requestId": {
+          "type": "string",
+          "description": "Associated service request ID",
+          "maxLength": 128
+        },
+        "craftsmanId": {
+          "type": "string",
+          "description": "Target craftsman ID",
+          "maxLength": 128
+        },
+        "craftsmanName": {
+          "type": "string",
+          "description": "Target craftsman name",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "craft": {
+          "type": "string",
+          "description": "Craft specialty",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "wilaya": {
+          "type": "string",
+          "description": "Wilaya name",
+          "maxLength": 80
+        },
+        "stars": {
+          "type": "number",
+          "description": "Star rating from 1 to 5"
+        },
+        "comment": {
+          "type": "string",
+          "description": "Short review comment written by the customer",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "customerPhone": {
+          "type": "string",
+          "description": "Customer phone or identifier",
+          "maxLength": 40
+        },
+        "customerName": {
+          "type": "string",
+          "description": "Customer display name",
+          "maxLength": 120
+        },
+        "requestTitle": {
+          "type": "string",
+          "description": "Title of the completed service request",
+          "maxLength": 200
+        },
+        "createdAt": {
+          "type": "number",
+          "description": "Creation timestamp in ms"
+        }
+      },
+      "required": ["id", "requestId", "craftsmanName", "craft", "stars", "comment", "createdAt"]
+    },
+    "RechargeRequest": {
+      "title": "RechargeRequest",
+      "description": "BaridiMob or CCP points recharge receipt submitted by a craftsman.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique recharge ID",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "user": {
+          "type": "string",
+          "description": "Craftsman name",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "phone": {
+          "type": "string",
+          "description": "Craftsman phone",
+          "minLength": 4,
+          "maxLength": 40
+        },
+        "amount": {
+          "type": "number",
+          "description": "Amount paid in DZD"
+        },
+        "pts": {
+          "type": "number",
+          "description": "Points to credit"
+        },
+        "receiptName": {
+          "type": "string",
+          "description": "Receipt file name or reference",
+          "maxLength": 160
+        },
+        "status": {
+          "type": "string",
+          "description": "Approval status",
+          "enum": ["pending", "approved", "rejected"]
+        },
+        "createdAt": {
+          "type": "number",
+          "description": "Submission timestamp in ms"
+        }
+      },
+      "required": ["id", "user", "phone", "amount", "pts", "status", "createdAt"]
+    },
+    "CraftsmanPortfolioItem": {
+      "title": "CraftsmanPortfolioItem",
+      "description": "Showcase photo and caption uploaded by a craftsman (up to 3 slots, owner-locked).",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique portfolio slot identifier",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "craftsmanId": {
+          "type": "string",
+          "description": "Owning craftsman ID",
+          "maxLength": 128
+        },
+        "slotIndex": {
+          "type": "number",
+          "description": "Slot position from 1 to 3"
+        },
+        "mediaUrl": {
+          "type": "string",
+          "description": "Hosted media URL/path for the showcase image",
+          "maxLength": 500
+        },
+        "caption": {
+          "type": "string",
+          "description": "Craftsman caption or comment describing the work",
+          "maxLength": 240
+        },
+        "isClearedByOwner": {
+          "type": "boolean",
+          "description": "Owner-only soft-clear flag when a slot is emptied by the craftsman"
+        },
+        "createdAt": {
+          "type": "number",
+          "description": "Creation epoch timestamp in ms"
+        },
+        "updatedAt": {
+          "type": "number",
+          "description": "Last update epoch timestamp in ms"
+        }
+      },
+      "required": ["id", "craftsmanId", "slotIndex", "caption", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/craftsmen/{craftsmanId}": {
+      "schema": { "$ref": "#/entities/Craftsman" },
+      "description": "All registered craftsmen across 58 wilayas"
+    },
+    "/craftsmen/{craftsmanId}/portfolio/{slotId}": {
+      "schema": { "$ref": "#/entities/CraftsmanPortfolioItem" },
+      "description": "Craftsman work portfolio showcase photos (slots 1-3, non-deletable externally)"
+    },
+    "/requests/{requestId}": {
+      "schema": { "$ref": "#/entities/ServiceRequest" },
+      "description": "All customer service requests across 58 wilayas"
+    },
+    "/ratings/{ratingId}": {
+      "schema": { "$ref": "#/entities/CraftsmanRating" },
+      "description": "Customer star ratings and short comments for craftsmen"
+    },
+    "/recharges/{rechargeId}": {
+      "schema": { "$ref": "#/entities/RechargeRequest" },
+      "description": "All BaridiMob and CCP points recharge requests"
+    }
+  }
+}

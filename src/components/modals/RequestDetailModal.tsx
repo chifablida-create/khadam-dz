@@ -1,7 +1,9 @@
 import React from 'react';
-import { X, MapPin, Clock, Flame, Phone, MessageSquare, Unlock, Check, Sparkles, Calendar, BellRing, Download, Star, CheckCircle2, Award } from 'lucide-react';
+import { X, MapPin, Clock, Flame, Phone, MessageSquare, Unlock, Check, Sparkles, Calendar, BellRing, Download, Star, CheckCircle2, Award, Send, ShieldAlert, Camera, ZoomIn } from 'lucide-react';
 import { RequestItem, RatingItem } from '../../types';
 import { getCraftIcon, formatRelativeTime } from '../../data/constants';
+import { parseDialogueMessages } from '../../utils/dialogueHelper';
+import { resolveSafeImageSrc } from '../../utils/imageCompressor';
 import {
   timestampToDatetimeLocalValue,
   resolveAgreementScheduledTimestamp,
@@ -16,6 +18,7 @@ interface RequestDetailModalProps {
   onClose: () => void;
   isRevealed: boolean;
   isRegisteredCraftsman?: boolean;
+  userMode?: 'craftsman' | 'customer';
   craftsmanName?: string;
   onRevealPhone: (request: RequestItem) => void;
   onToggleAgreeRequest?: (request: RequestItem) => void;
@@ -29,6 +32,12 @@ interface RequestDetailModalProps {
       cancellationReason?: string;
     }
   ) => void;
+  onSendDialogueMessage?: (
+    request: RequestItem,
+    sender: 'customer' | 'craftsman' | 'admin' | 'bot',
+    senderName: string,
+    text: string
+  ) => void;
   onTriggerAppointmentReminderNow?: (request: RequestItem) => void;
   existingRating?: RatingItem | null;
   onCompleteAndRate?: (request: RequestItem) => void;
@@ -41,10 +50,12 @@ export const RequestDetailModal: React.FC<RequestDetailModalProps> = ({
   onClose,
   isRevealed,
   isRegisteredCraftsman = false,
+  userMode = 'craftsman',
   craftsmanName = '',
   onRevealPhone,
   onToggleAgreeRequest,
   onUpdateAgreementDetails,
+  onSendDialogueMessage,
   onTriggerAppointmentReminderNow,
   existingRating,
   onCompleteAndRate,
@@ -58,6 +69,8 @@ export const RequestDetailModal: React.FC<RequestDetailModalProps> = ({
   const [cancellationReasonInput, setCancellationReasonInput] = React.useState('');
   const [cancelError, setCancelError] = React.useState('');
   const [calendarSavedBanner, setCalendarSavedBanner] = React.useState(false);
+  const [dialogueInput, setDialogueInput] = React.useState('');
+  const [lightboxSrc, setLightboxSrc] = React.useState<string | null>(null);
 
   React.useEffect(() => {
     if (request) {
@@ -312,6 +325,184 @@ export const RequestDetailModal: React.FC<RequestDetailModalProps> = ({
             </div>
             <p className="whitespace-pre-wrap">{request.desc}</p>
           </div>
+
+          {/* Optional Customer Problem Photo */}
+          {(() => {
+            const reqPhotoSrc = resolveSafeImageSrc(request.photoUrl, request.photoMediaUrl);
+            if (!reqPhotoSrc) return null;
+            return (
+              <div className="space-y-1.5">
+                <div className={`text-[11px] font-black flex items-center gap-1.5 ${isDark ? 'text-sky-400' : 'text-sky-700'}`}>
+                  <Camera className="w-3.5 h-3.5" />
+                  <span>صورة توضيحية من الزبون:</span>
+                </div>
+                <div className="relative rounded-2xl overflow-hidden border border-slate-300 dark:border-gray-700 bg-black/5">
+                  <img
+                    src={reqPhotoSrc}
+                    alt={request.title}
+                    onClick={() => setLightboxSrc(reqPhotoSrc)}
+                    className="w-full max-h-60 object-cover cursor-pointer"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setLightboxSrc(reqPhotoSrc)}
+                    className="absolute bottom-2 left-2 px-2.5 py-1 rounded-lg bg-black/65 text-white text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <ZoomIn className="w-3 h-3" />
+                    <span>تكبير الصورة</span>
+                  </button>
+                </div>
+              </div>
+            );
+          })()}
+
+          {/* Direct Customer–Craftsman Dialogue & Admin Intervention Visibility */}
+          {(() => {
+            const dialogueList = parseDialogueMessages(request.dialogueMessages);
+            const canParticipateInDialogue = Boolean(
+              onSendDialogueMessage &&
+                (userMode === 'customer' ||
+                  request.isCustomerOwn ||
+                  (isRegisteredCraftsman &&
+                    (isRevealed ||
+                      Boolean(request.revealedByCraftsmanName) ||
+                      Boolean(request.agreedByCraftsmanName))))
+            );
+
+            if (dialogueList.length === 0 && !canParticipateInDialogue) return null;
+
+            return (
+              <div
+                className={`p-3.5 rounded-2xl border space-y-2.5 ${
+                  isDark
+                    ? 'bg-[#101524] border-sky-500/35 text-white'
+                    : 'bg-sky-50/50 border-sky-300 text-black'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="text-xs font-black flex items-center gap-1.5">
+                    <MessageSquare className="w-4 h-4 text-sky-500" />
+                    <span>💬 الحوار بين الزبون والحرفي (بإشراف الإدارة)</span>
+                  </div>
+                  <span className="text-[10px] font-black opacity-75">
+                    {dialogueList.length} رسالة
+                  </span>
+                </div>
+
+                {dialogueList.length > 0 && (
+                  <div className="space-y-1.5 max-h-48 overflow-y-auto pr-0.5">
+                    {dialogueList.map((m) => {
+                      const timeStr = new Date(m.ts).toLocaleTimeString('fr-FR', {
+                        hour: '2-digit',
+                        minute: '2-digit'
+                      });
+                      if (m.sender === 'admin') {
+                        return (
+                          <div
+                            key={m.id}
+                            className={`p-2.5 rounded-xl border-2 text-xs space-y-0.5 ${
+                              isDark
+                                ? 'bg-amber-950/60 border-amber-500 text-amber-100'
+                                : 'bg-amber-50 border-amber-500 text-amber-950'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between text-[10px] font-black">
+                              <span className="inline-flex items-center gap-1 text-amber-600 dark:text-amber-400">
+                                <ShieldAlert className="w-3.5 h-3.5" />
+                                <span>تدخل الإدارة ({m.senderName})</span>
+                              </span>
+                              <span className="opacity-70">{timeStr}</span>
+                            </div>
+                            <p className="font-bold leading-relaxed">{m.text}</p>
+                          </div>
+                        );
+                      }
+                      if (m.sender === 'bot') {
+                        return (
+                          <div
+                            key={m.id}
+                            className={`px-2.5 py-1.5 rounded-xl border text-[11px] font-bold text-center ${
+                              isDark
+                                ? 'bg-gray-900 border-gray-800 text-gray-300'
+                                : 'bg-white border-gray-200 text-gray-700'
+                            }`}
+                          >
+                            🤖 {m.text} • <span className="opacity-70">{timeStr}</span>
+                          </div>
+                        );
+                      }
+                      const isCust = m.sender === 'customer';
+                      return (
+                        <div
+                          key={m.id}
+                          className={`p-2 rounded-xl border text-xs space-y-0.5 ${
+                            isCust
+                              ? isDark
+                                ? 'bg-emerald-950/40 border-emerald-700/60 text-white'
+                                : 'bg-emerald-50 border-emerald-200 text-black'
+                              : isDark
+                              ? 'bg-sky-950/40 border-sky-700/60 text-white'
+                              : 'bg-white border-sky-200 text-black'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between text-[10px] font-black">
+                            <span>{isCust ? '👤 الزبون' : `👷 ${m.senderName}`}</span>
+                            <span className="opacity-70">{timeStr}</span>
+                          </div>
+                          <p className="font-bold leading-relaxed">{m.text}</p>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {canParticipateInDialogue && onSendDialogueMessage && (
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      const clean = dialogueInput.trim();
+                      if (!clean) return;
+                      const senderRole =
+                        userMode === 'customer' ? 'customer' : 'craftsman';
+                      const senderLabel =
+                        senderRole === 'customer'
+                          ? 'الزبون'
+                          : craftsmanName ||
+                            request.agreedByCraftsmanName ||
+                            request.revealedByCraftsmanName ||
+                            `حرفي ${request.craft}`;
+                      onSendDialogueMessage(request, senderRole, senderLabel, clean);
+                      setDialogueInput('');
+                    }}
+                    className="flex items-center gap-1.5 pt-1"
+                  >
+                    <input
+                      type="text"
+                      value={dialogueInput}
+                      onChange={(e) => setDialogueInput(e.target.value)}
+                      placeholder={
+                        userMode === 'customer'
+                          ? 'اكتب ردك للحرفي أو للإدارة هنا...'
+                          : 'اكتب رسالتك للزبون هنا...'
+                      }
+                      className={`flex-1 h-9 px-3 rounded-xl border text-xs font-bold outline-none ${
+                        isDark
+                          ? 'bg-gray-900 border-gray-700 text-white placeholder-gray-400'
+                          : 'bg-white border-gray-300 text-black placeholder-gray-500'
+                      }`}
+                    />
+                    <button
+                      type="submit"
+                      className="h-9 px-3 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-black inline-flex items-center gap-1 cursor-pointer shrink-0"
+                    >
+                      <Send className="w-3.5 h-3.5 rtl:rotate-180" />
+                      <span>إرسال</span>
+                    </button>
+                  </form>
+                )}
+              </div>
+            );
+          })()}
 
           {/* Post-Completion Customer Star Rating & Short Review Card */}
           <div
@@ -732,6 +923,33 @@ export const RequestDetailModal: React.FC<RequestDetailModalProps> = ({
           </div>
         </div>
       </div>
+
+      {lightboxSrc && (
+        <div
+          onClick={() => setLightboxSrc(null)}
+          className="fixed inset-0 z-[70] bg-black/90 flex items-center justify-center p-4"
+        >
+          <div onClick={(e) => e.stopPropagation()} className="max-w-md w-full space-y-3 text-center">
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={() => setLightboxSrc(null)}
+                className="w-9 h-9 rounded-full bg-white/15 text-white flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <img
+              src={lightboxSrc}
+              alt={request.title}
+              className="w-full max-h-[75vh] object-contain rounded-2xl bg-black"
+            />
+            <p className="text-xs font-bold text-white bg-white/10 px-4 py-2 rounded-xl">
+              {request.title}
+            </p>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

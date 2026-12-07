@@ -6,16 +6,35 @@ import {
   saveDemandeToSupabase,
   saveArtisanToSupabase,
   deleteDemandeFromSupabase,
-  subscribeToSupabaseRealtime
+  subscribeToSupabaseRealtime,
+  isCraftsmanAdInCustomerFeed
 } from '../supabase.js';
+import { mergeDialogueMessages, serializeDialogueMessages } from '../utils/dialogueHelper';
 
 const PERMANENT_VERCEL_URL = 'https://khadam-dz-2q6o.vercel.app/';
-const LIVE_SERVER_FALLBACK = 'https://ais-pre-xlv6qxqnnf5qh6djqimeul-84338738632.europe-west2.run.app';
 const FIRESTORE_BASE_URL =
   'https://firestore.googleapis.com/v1/projects/charismatic-castle-z6shk/databases/ai-studio-khadamdz-e03a2bd4-f7fc-4cb5-9f70-63f2c22b676a/documents';
 const FIRESTORE_API_KEY = 'AIzaSyDIEs9pw-I8tLu31RIOza2PYu5VZ_ulGp0';
 
 let firestoreRestCooldownUntil = 0;
+
+export function hasLocalExpressBackend(): boolean {
+  if (typeof window === 'undefined') return false;
+  const protocol = window.location?.protocol || '';
+  const host = window.location?.hostname || '';
+  const port = window.location?.port || '';
+  if (
+    protocol === 'capacitor:' ||
+    protocol === 'ionic:' ||
+    protocol === 'file:' ||
+    host.includes('vercel.app') ||
+    host.includes('github.io') ||
+    ((host === 'localhost' || host === '127.0.0.1') && port !== '3000')
+  ) {
+    return false;
+  }
+  return host === 'localhost' || host === '127.0.0.1' || host.includes('.run.app');
+}
 
 const FAKE_DEMO_TITLES = new Set([
   'تسريب مياه في المطبخ يحتاج إصلاح فوري',
@@ -77,11 +96,6 @@ export function sanitizeRequestItem(r: any): any {
 }
 
 export function getKhadamApiBase(): string {
-  if (typeof window === 'undefined') return '';
-  const host = window.location.hostname;
-  if (host.includes('vercel.app') || host.includes('github.io')) {
-    return LIVE_SERVER_FALLBACK;
-  }
   return '';
 }
 
@@ -126,7 +140,7 @@ export async function markRequestDeletedPermanently(id: string, reqObj?: any): P
         }
       })
     });
-    if (res.status === 429) {
+    if (res.status === 429 || res.status === 401 || res.status === 403) {
       firestoreRestCooldownUntil = Date.now() + 10 * 60 * 1000;
     }
   } catch {
@@ -135,6 +149,9 @@ export async function markRequestDeletedPermanently(id: string, reqObj?: any): P
 }
 
 const SEED_CRAFTSMAN_CARD_IDS_SET = new Set([
+  'r_1795938176019',
+  'r_1794865802107',
+  'r_1794843332786',
   'req_cr_cp1',
   'req_cr_cp2',
   'req_cr_cp3',
@@ -148,9 +165,22 @@ export function isFakeOrDeletedRequestItem(r: any): boolean {
   const id = String(r.id).trim();
   const title = String(r.title || '').trim();
   const desc = String(r.desc || '').trim();
+  const isFakeSocialPool =
+    !id.startsWith('req_fb_real_') &&
+    !id.startsWith('req_graph_') &&
+    (id.startsWith('req_social_') ||
+      id.startsWith('req_fb_live_') ||
+      id.startsWith('req_fb_adm_') ||
+      id.startsWith('req_cr_c_fb_') ||
+      id.startsWith('req_cr_c_parsed_') ||
+      id.startsWith('req_cr_c_social_') ||
+      desc.includes('طلب مجلوب آلياً بواسطة بوت الفيسبوك') ||
+      desc.includes('طلب مجلوب آلياً من تعليقات صفحة فيسبوك الرسمية') ||
+      desc.includes('طلب مجلوب آلياً بواسطة بوت إنستغرام'));
   if (
     /^r([1-9]|1[0-9]|20)$/.test(id) ||
     SEED_CRAFTSMAN_CARD_IDS_SET.has(id) ||
+    isFakeSocialPool ||
     id.startsWith('req_bot_') ||
     id.startsWith('r_bot_') ||
     id.startsWith('r_match_') ||
@@ -161,7 +191,8 @@ export function isFakeOrDeletedRequestItem(r: any): boolean {
     FAKE_DEMO_TITLES.has(title) ||
     desc.includes('متوفر حالياً لتنفيذ أشغال') ||
     desc.includes('تم توليد وتوثيق هذا الطلب تلقائياً') ||
-    desc.includes('زبون يبحث عن حرفي معتمد في')
+    desc.includes('زبون يبحث عن حرفي معتمد في') ||
+    isCraftsmanAdInCustomerFeed(r)
   ) {
     return true;
   }
@@ -185,6 +216,8 @@ export function cleanAndDeduplicateRequests(list: any[]): any[] {
       byId.set(id, {
         ...existing,
         ...r,
+        photoUrl: r.photoUrl || existing.photoUrl || '',
+        photoMediaUrl: r.photoMediaUrl || existing.photoMediaUrl || '',
         revealedByCraftsmanName: r.revealedByCraftsmanName || existing.revealedByCraftsmanName || '',
         agreedByCraftsmanName: r.agreedByCraftsmanName || existing.agreedByCraftsmanName || '',
         isAgreed: Boolean(r.isAgreed || existing.isAgreed),
@@ -195,6 +228,7 @@ export function cleanAndDeduplicateRequests(list: any[]): any[] {
         customerRatingStars: Number(r.customerRatingStars || existing.customerRatingStars || 0),
         customerRatingComment: r.customerRatingComment ?? existing.customerRatingComment ?? '',
         customerRatedAt: Number(r.customerRatedAt || existing.customerRatedAt || 0),
+        dialogueMessages: mergeDialogueMessages(existing.dialogueMessages, r.dialogueMessages),
         status:
           r.status === 'completed' || existing.status === 'completed'
             ? 'completed'
@@ -348,7 +382,13 @@ export async function pushRequestToFirestoreRest(req: any): Promise<void> {
       customerRatingComment: { stringValue: String(sanitized.customerRatingComment || '').trim().slice(0, 300) },
       customerRatedAt: {
         integerValue: String(Math.max(0, Math.floor(Number(sanitized.customerRatedAt) || 0)))
-      }
+      },
+      dialogueJson: {
+        stringValue: serializeDialogueMessages(sanitized.dialogueMessages)
+      },
+      ...(typeof sanitized.photoMediaUrl === 'string' && sanitized.photoMediaUrl.trim()
+        ? { photoMediaUrl: { stringValue: String(sanitized.photoMediaUrl).trim().slice(0, 500) } }
+        : {})
     };
 
     if (!isPhoneMasked) {
@@ -358,7 +398,9 @@ export async function pushRequestToFirestoreRest(req: any): Promise<void> {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ fields: fieldsObj })
       });
-      if (res.status === 429) firestoreRestCooldownUntil = Date.now() + 10 * 60 * 1000;
+      if (res.status === 429 || res.status === 401 || res.status === 403) {
+        firestoreRestCooldownUntil = Date.now() + 10 * 60 * 1000;
+      }
     } else {
       const maskParams = Object.keys(fieldsObj)
         .map((k) => `updateMask.fieldPaths=${encodeURIComponent(k)}`)
@@ -371,26 +413,34 @@ export async function pushRequestToFirestoreRest(req: any): Promise<void> {
           body: JSON.stringify({ fields: fieldsObj })
         }
       );
-      if (res.status === 429) firestoreRestCooldownUntil = Date.now() + 10 * 60 * 1000;
+      if (res.status === 429 || res.status === 401 || res.status === 403) {
+        firestoreRestCooldownUntil = Date.now() + 10 * 60 * 1000;
+      }
     }
   } catch {
     // ignore network error
   }
 }
 
-export async function pushCraftsmanToFirestoreRest(c: any, revealedPhonesList?: string[]): Promise<void> {
+export async function pushCraftsmanToFirestoreRest(
+  c: any,
+  revealedPhonesList?: string[],
+  options?: { skipSupabaseSync?: boolean }
+): Promise<void> {
   if (!c || !c.id || !c.name) return;
 
-  // 1. Always save craftsman & points to Supabase artisans table
-  saveArtisanToSupabase(c, revealedPhonesList).catch(() => {});
+  // 1. Always save craftsman & points to Supabase artisans table (unless already invoked by caller)
+  if (!options?.skipSupabaseSync) {
+    saveArtisanToSupabase(c, revealedPhonesList).catch(() => {});
+  }
 
-  // 2. Also sync to Firebase REST if quota is available
+  // 2. Also sync to Firebase REST if quota & permissions allow
   if (Date.now() < firestoreRestCooldownUntil) return;
   try {
     const docId = String(c.id).trim().replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 120);
     if (!docId) return;
     const nameStr = String(c.name || 'حرفي معتمد').trim().slice(0, 120) || 'حرفي معتمد';
-    const craftStr = String(c.craft || 'سباك').trim().slice(0, 80) || 'سباك';
+    const craftStr = String(c.craft || 'بلومبي').trim().slice(0, 80) || 'بلومبي';
     const wilayaStr = String(c.wilaya || '16 الجزائر').trim().slice(0, 80) || '16 الجزائر';
     const phoneStr = String(c.phone || '0550000000').trim().slice(0, 40);
     const pts = Math.max(0, Math.min(1000000, Math.floor(Number(c.points ?? 50) || 50)));
@@ -412,11 +462,19 @@ export async function pushCraftsmanToFirestoreRest(c: any, revealedPhonesList?: 
           isVip: { booleanValue: Boolean(c.isVip) },
           status: { stringValue: c.status === 'suspended' ? 'suspended' : 'active' },
           bio: { stringValue: String(c.bio || 'حرفي معتمد في منصة خدّام ديزاد').slice(0, 300) },
-          experience: { stringValue: String(c.experience || '5 سنوات').slice(0, 120) }
+          experience: { stringValue: String(c.experience || '5 سنوات').slice(0, 120) },
+          ...(typeof c.portfolioUpdatedAt === 'number'
+            ? { portfolioUpdatedAt: { integerValue: String(Math.floor(c.portfolioUpdatedAt)) } }
+            : {}),
+          ...(Array.isArray(c.workPhotos)
+            ? { workPhotosCount: { integerValue: String(Math.min(3, c.workPhotos.length)) } }
+            : {})
         }
       })
     });
-    if (res.status === 429) firestoreRestCooldownUntil = Date.now() + 10 * 60 * 1000;
+    if (res.status === 429 || res.status === 401 || res.status === 403) {
+      firestoreRestCooldownUntil = Date.now() + 10 * 60 * 1000;
+    }
   } catch {
     // ignore network error
   }
@@ -435,12 +493,14 @@ export function useKeepAlive(options?: UseKeepAliveOptions) {
   const [isWakeLockActive, setIsWakeLockActive] = useState<boolean>(false);
   const [isAntiSleepActive, setIsAntiSleepActive] = useState<boolean>(true);
   const [lastHeartbeat, setLastHeartbeat] = useState<number>(Date.now());
-  const [serverUptime] = useState<number>(120);
-  const [pulseCount] = useState<number>(1);
-  const [connectedClients] = useState<number>(1);
+  const [serverUptime, setServerUptime] = useState<number>(120);
+  const [pulseCount, setPulseCount] = useState<number>(1);
+  const [connectedClients, setConnectedClients] = useState<number>(1);
 
   const wakeLockRef = useRef<any>(null);
   const seenRequestIdsRef = useRef<Set<string>>(new Set());
+  const isHeartbeatRunningRef = useRef<boolean>(false);
+  const isBot30sSyncRunningRef = useRef<boolean>(false);
   const optionsRef = useRef(options);
   optionsRef.current = options;
 
@@ -482,6 +542,8 @@ export function useKeepAlive(options?: UseKeepAliveOptions) {
   }, []);
 
   const sendHeartbeat = useCallback(async () => {
+    if (isHeartbeatRunningRef.current) return;
+    isHeartbeatRunningRef.current = true;
     setLivePublicTunnelUrl(PERMANENT_VERCEL_URL);
 
     try {
@@ -519,6 +581,8 @@ export function useKeepAlive(options?: UseKeepAliveOptions) {
       }
     } catch {
       // ignore supabase poll error
+    } finally {
+      isHeartbeatRunningRef.current = false;
     }
   }, []);
 
@@ -573,6 +637,8 @@ export function useKeepAlive(options?: UseKeepAliveOptions) {
     const triggerBot30SecAllPhonesSync = () => {
       requestWakeLock();
       sendHeartbeat();
+      if (!hasLocalExpressBackend() || isBot30sSyncRunningRef.current) return;
+      isBot30sSyncRunningRef.current = true;
       const apiBase = getKhadamApiBase();
       fetch(`${apiBase}/api/bot/30s-sync-now`, {
         method: 'POST',
@@ -588,8 +654,64 @@ export function useKeepAlive(options?: UseKeepAliveOptions) {
             });
           }
         })
-        .catch(() => {});
+        .catch(() => {})
+        .finally(() => {
+          isBot30sSyncRunningRef.current = false;
+        });
     };
+
+    // Connect auto-reconnecting SSE live stream when local Express backend is available
+    let eventSource: EventSource | null = null;
+    let sseReconnectTimer: ReturnType<typeof setTimeout> | null = null;
+    let isDisposed = false;
+
+    const connectLiveSse = () => {
+      if (isDisposed || !hasLocalExpressBackend() || typeof EventSource === 'undefined') return;
+      try {
+        const apiBase = getKhadamApiBase();
+        const es = new EventSource(`${apiBase}/api/live-stream`);
+        eventSource = es;
+
+        const updateMetrics = (raw: string) => {
+          try {
+            const payload = JSON.parse(raw);
+            if (typeof payload.uptimeSeconds === 'number') setServerUptime(payload.uptimeSeconds);
+            if (typeof payload.pulseId === 'number') setPulseCount(payload.pulseId);
+            else if (typeof payload.pulseCount === 'number') setPulseCount(payload.pulseCount);
+            if (typeof payload.connectedClients === 'number') setConnectedClients(payload.connectedClients);
+            setIsOnline(true);
+            setIsLiveStreaming(true);
+            setLastHeartbeat(Date.now());
+          } catch {
+            // ignore parse error
+          }
+        };
+
+        es.addEventListener('connected', (ev: any) => updateMetrics(ev.data));
+        es.addEventListener('pulse', (ev: any) => updateMetrics(ev.data));
+        es.addEventListener('bot_30s_sync', () => {
+          setLastHeartbeat(Date.now());
+        });
+        es.onerror = () => {
+          try {
+            es.close();
+          } catch {
+            // ignore
+          }
+          eventSource = null;
+          if (!isDisposed && !sseReconnectTimer) {
+            sseReconnectTimer = setTimeout(() => {
+              sseReconnectTimer = null;
+              connectLiveSse();
+            }, 5000);
+          }
+        };
+      } catch {
+        // ignore EventSource init error
+      }
+    };
+
+    connectLiveSse();
 
     const fastInterval = setInterval(() => {
       sendHeartbeat();
@@ -602,15 +724,27 @@ export function useKeepAlive(options?: UseKeepAliveOptions) {
     const handleVisibilityOrFocus = () => {
       if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
         triggerBot30SecAllPhonesSync();
+        if (!eventSource && hasLocalExpressBackend()) {
+          connectLiveSse();
+        }
       }
     };
     window.addEventListener('focus', handleVisibilityOrFocus);
     document.addEventListener('visibilitychange', handleVisibilityOrFocus);
 
     return () => {
+      isDisposed = true;
       unsubSupabase();
       clearInterval(fastInterval);
       clearInterval(bot30sInterval);
+      if (sseReconnectTimer) clearTimeout(sseReconnectTimer);
+      if (eventSource) {
+        try {
+          eventSource.close();
+        } catch {
+          // ignore
+        }
+      }
       window.removeEventListener('focus', handleVisibilityOrFocus);
       document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
       releaseWakeLock();

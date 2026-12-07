@@ -16,7 +16,7 @@ export const WILAYAS_DZ = [
 ];
 
 export const CRAFTS_LIST = [
-  "سباك", "كهربائي", "نجار", "دهان", "بناء", "حداد", "زجاج", "تبريد", "خياط", "ميكانيكي",
+  "بلومبي", "سباك", "كهربائي", "نجار", "دهان", "بناء", "حداد", "زجاج", "تبريد", "خياط", "ميكانيكي",
   "منظف", "طباخ", "حلاق", "مصور", "سائق", "ناقل", "فلاح", "مربي نحل", "جبس", "بلاط",
   "رخام", "ألمنيوم", "لحام", "ميكانيكي سيارات", "كهربائي سيارات", "غسيل سيارات",
   "إصلاح هواتف", "إصلاح حواسيب", "مصمم جرافيك", "مبرمج", "مترجم", "مدرس", "مدرب رياضي",
@@ -30,6 +30,7 @@ export const CRAFTS_LIST = [
 ];
 
 export const CRAFT_ICONS: Record<string, string> = {
+  "بلومبي": "🚿",
   "سباك": "🚿",
   "كهربائي": "⚡",
   "نجار": "🪚",
@@ -64,7 +65,8 @@ export const CRAFT_ICONS: Record<string, string> = {
 };
 
 export function getCraftIcon(craft: string): string {
-  return CRAFT_ICONS[craft] || "🛠️";
+  const normalized = craft === "سباك" ? "بلومبي" : craft;
+  return CRAFT_ICONS[normalized] || CRAFT_ICONS[craft] || "🛠️";
 }
 
 export const STORAGE_KEYS = {
@@ -258,72 +260,6 @@ export const INITIAL_REQUESTS: RequestItem[] = [
     isCustomerOwn: true
   },
   {
-    id: 'req_cr_c_fb_adm_1793182336382',
-    craft: 'بلومبي',
-    wilaya: '09 البليدة',
-    title: 'طلب بلومبي مستعجل لكشف تسرب مياه تحت البلاط',
-    desc: 'زبون في البليدة يطلب كشف وإصلاح تسرب مياه داخلي في الحمام.',
-    phone: '0554 82 19 43',
-    createdAt: 1793182300000,
-    priority: true,
-    status: 'open'
-  },
-  {
-    id: 'req_cr_c_fb_live_1793136505402',
-    craft: 'بلومبي',
-    wilaya: '09 البليدة',
-    title: 'طلب بلومبي لإصلاح تسرب مياه وتجهيز شبكة الحمام',
-    desc: 'زبون في وسط مدينة البليدة يبحث عن بلومبي لإصلاح تسرب مياه في الحمام وتركيب سخان ماء.',
-    phone: '0554 82 19 43',
-    createdAt: 1793136500000,
-    priority: true,
-    status: 'open'
-  },
-  {
-    id: 'req_cr_c_parsed_1793136812790',
-    craft: 'بلومبي',
-    wilaya: '09 البليدة',
-    title: 'طلب مرصص لصيانة أنابيب المياه وتركيب شوديار',
-    desc: 'أحتاج بلومبي ومرصص في البليدة لتركيب شوديار حائطية ومراجعة توصيلات التدفئة المركزية.',
-    phone: '0559 44 33 22',
-    createdAt: 1793136400000,
-    priority: true,
-    status: 'open'
-  },
-  {
-    id: 'req_cr_c_fb_adm_1793126302934',
-    craft: 'بلومبي',
-    wilaya: '09 البليدة',
-    title: 'طلب بلومبي لتغيير حنفيات المطبخ والحمام وإصلاح الصرف',
-    desc: 'زبون في البليدة يحتاج بلومبي لتغيير خلاط المطبخ وتسليك مجرى المياه.',
-    phone: '0554 82 19 43',
-    createdAt: 1793126200000,
-    priority: true,
-    status: 'open'
-  },
-  {
-    id: 'req_cr_c_fb_live_1793123330150',
-    craft: 'منظف',
-    wilaya: '09 البليدة',
-    title: 'طلب تنظيف شامل لشقة جديدة بعد أشغال الصباغة',
-    desc: 'مطلوب خدمة تنظيف شامل لشقة F4 في البليدة بعد انتهاء أشغال الترميم والدهان.',
-    phone: '0554 82 19 43',
-    createdAt: 1793123300000,
-    priority: true,
-    status: 'open'
-  },
-  {
-    id: 'req_cr_c_social_1793119632909_2q6',
-    craft: 'كهربائي',
-    wilaya: '31 وهران',
-    title: 'مطلوب كهربائي لإصلاح عطل في لوحة القواطع والإنارة',
-    desc: 'شقة في وهران تحتاج كهربائي محترف لفحص وإصلاح انقطاع التيار في الصالون وتغيير القواطع.',
-    phone: '0662 91 34 78',
-    createdAt: 1793119600000,
-    priority: true,
-    status: 'open'
-  },
-  {
     id: 'req_cr_c1',
     craft: 'بلومبي',
     wilaya: '09 البليدة',
@@ -417,36 +353,6 @@ export const INITIAL_CRAFTSMEN: CraftsmanUser[] = [
     status: 'active',
     bio: 'حرفي ترصيص صحي وغاز معتمد في البليدة.',
     experience: '8 سنوات'
-  },
-  {
-    id: 'c_parsed_1793136812790',
-    name: 'حرفي بلومبي (09 البليدة)',
-    craft: 'بلومبي',
-    wilaya: '09 البليدة',
-    phone: '0559 44 33 22',
-    points: 50,
-    baseAvg: 5.0,
-    baseCount: 3,
-    complaints: 0,
-    isVerified: true,
-    status: 'active',
-    bio: 'بلومبي ومرصص في البليدة خبرة 10 سنوات متاح للتدخل السريع.',
-    experience: '10 سنوات'
-  },
-  {
-    id: 'c_social_1793119632909_2q6',
-    name: 'ياسين إلكترو وهران',
-    craft: 'كهربائي',
-    wilaya: '31 وهران',
-    phone: '0662 91 34 78',
-    points: 50,
-    baseAvg: 5.0,
-    baseCount: 2,
-    complaints: 0,
-    isVerified: true,
-    status: 'active',
-    bio: 'حرفي كهرباء معمارية وصناعية معتمد.',
-    experience: '5 سنوات'
   },
   {
     id: 'cp1',

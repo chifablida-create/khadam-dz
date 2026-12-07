@@ -67,25 +67,36 @@ export const PushNotificationToast: React.FC<PushNotificationToastProps> = ({
         {/* App metadata header */}
         <div className="flex items-center justify-between mb-2">
           <div className="flex items-center gap-2">
-            <div className={`w-5 h-5 rounded-md font-black text-[10px] flex items-center justify-center text-white shadow-xs ${
-              isAppointment
-                ? 'bg-gradient-to-tr from-amber-500 to-orange-500 text-black'
-                : isLowPoints
-                ? 'bg-gradient-to-tr from-amber-600 to-red-500'
-                : isMatch
-                  ? 'bg-gradient-to-tr from-emerald-600 to-lime-400'
+            {isAppointment || (isMatch && craft) || isLowPoints ? (
+              <div className={`w-5 h-5 rounded-md font-black text-[10px] flex items-center justify-center text-white shadow-xs ${
+                isAppointment
+                  ? 'bg-gradient-to-tr from-amber-500 to-orange-500 text-black'
+                  : isLowPoints
+                  ? 'bg-gradient-to-tr from-amber-600 to-red-500'
                   : 'bg-gradient-to-tr from-emerald-600 to-lime-400'
-            }`}>
-              {isAppointment ? (
-                <span>⏰</span>
-              ) : isMatch && craft ? (
-                <span>{getCraftIcon(craft)}</span>
-              ) : isLowPoints ? (
-                <span>⚠️</span>
-              ) : (
-                'DZ'
-              )}
-            </div>
+              }`}>
+                {isAppointment ? (
+                  <span>⏰</span>
+                ) : isMatch && craft ? (
+                  <span>{getCraftIcon(craft)}</span>
+                ) : (
+                  <span>⚠️</span>
+                )}
+              </div>
+            ) : (
+              <img
+                src="/assets/aistudio/icon-512x512_95ee7b58.png"
+                alt="خدّام ديزاد"
+                onError={(e) => {
+                  const img = e.currentTarget as HTMLImageElement;
+                  if (!img.dataset.fallbackApplied) {
+                    img.dataset.fallbackApplied = '1';
+                    img.src = './icon-512x512.png?v=20261206';
+                  }
+                }}
+                className="w-5 h-5 rounded-md object-contain shrink-0 shadow-xs"
+              />
+            )}
             <span className={`text-[11px] font-black tracking-wide ${isDark ? 'text-white' : 'text-black'}`}>
               {isAppointment
                 ? 'خدّام DZ • تذكير موعد الإتفاق ⏰'

@@ -32,7 +32,7 @@ export const BotSyncBanner: React.FC<BotSyncBannerProps> = ({
               {message}
             </div>
             <div className={`text-[10px] font-bold ${isDark ? 'text-gray-300' : 'text-gray-800'}`}>
-              تخزين محلي فوري وآمن (LocalStorage)
+              منصة خدّام ديزاد • مزامنة فورية معتمدة
             </div>
           </div>
         </div>

@@ -1,6 +1,6 @@
 {
   "name": "خدّام ديزاد - Khadam DZ",
-  "description": "المنصة الجزائرية لربط الحرفيين وأصحاب المهن مع الزبائن عبر 58 ولاية",
+  "description": "الموقع الرسمي www.khadmadz.com — خدّام ديزاد (Khadam DZ) المنصة الجزائرية الأولى لربط الحرفيين وأصحاب المهن (سباك، كهربائي، دهان، بناء، تكييف، 90+ حرفة) مع الزبائن عبر 58 ولاية مجاناً.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

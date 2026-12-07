@@ -1,0 +1,152 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function isAdmin() {
+      return request.auth != null &&
+        request.auth.token.email == "teniniilhem@gmail.com" &&
+        request.auth.token.email_verified == true;
+    }
+
+    function isValidCraftsman(data) {
+      return data.keys().hasAll(['id', 'name', 'craft', 'wilaya', 'phone', 'points']) &&
+        data.keys().hasOnly(['id', 'name', 'craft', 'wilaya', 'phone', 'points', 'baseAvg', 'baseCount', 'complaints', 'isVerified', 'isVip', 'status', 'bio', 'experience', 'portfolioUpdatedAt', 'workPhotosCount']) &&
+        data.id is string && data.id.size() >= 1 && data.id.size() <= 128 &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        data.craft is string && data.craft.size() >= 1 && data.craft.size() <= 80 &&
+        data.wilaya is string && data.wilaya.size() >= 1 && data.wilaya.size() <= 80 &&
+        data.phone is string && data.phone.size() >= 4 && data.phone.size() <= 40 &&
+        data.points is number && data.points >= 0 && data.points <= 1000000 &&
+        (!('portfolioUpdatedAt' in data) || data.portfolioUpdatedAt is number) &&
+        (!('workPhotosCount' in data) || (data.workPhotosCount is number && data.workPhotosCount >= 0 && data.workPhotosCount <= 3));
+    }
+
+    function isValidPortfolioSlot(data) {
+      return data.keys().hasAll(['id', 'craftsmanId', 'slotIndex', 'caption', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'craftsmanId', 'slotIndex', 'mediaUrl', 'caption', 'isClearedByOwner', 'createdAt', 'updatedAt']) &&
+        data.id is string && data.id.size() >= 1 && data.id.size() <= 128 &&
+        data.craftsmanId is string && data.craftsmanId.size() >= 1 && data.craftsmanId.size() <= 128 &&
+        data.slotIndex is number && data.slotIndex >= 1 && data.slotIndex <= 3 &&
+        data.caption is string && data.caption.size() <= 240 &&
+        (!('mediaUrl' in data) || (data.mediaUrl is string && data.mediaUrl.size() <= 500)) &&
+        (!('isClearedByOwner' in data) || data.isClearedByOwner is bool) &&
+        data.createdAt is number &&
+        data.updatedAt is number;
+    }
+
+    function isValidServiceRequest(data) {
+      return data.keys().hasAll(['id', 'title', 'desc', 'craft', 'wilaya', 'phone', 'status', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'title', 'desc', 'craft', 'wilaya', 'phone', 'priority', 'status', 'createdAt', 'isCustomerOwn', 'photoMediaUrl', 'revealedByCraftsmanName', 'agreedByCraftsmanName', 'isAgreed', 'agreementTimeNote', 'agreementScheduledAt', 'agreementReminderMinutes', 'cancellationReason', 'customerRatingStars', 'customerRatingComment', 'customerRatedAt', 'dialogueJson']) &&
+        data.id is string && data.id.size() >= 1 && data.id.size() <= 128 &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 200 &&
+        !data.title.matches('.*حرفي معتمد متاح.*') &&
+        !data.title.matches('.*موثق بالبوت.*') &&
+        !data.title.matches('.*محذوف.*') &&
+        data.desc is string && data.desc.size() <= 600 &&
+        !data.desc.matches('.*متوفر حالياً لتنفيذ.*') &&
+        data.craft is string && data.craft.size() >= 1 && data.craft.size() <= 80 &&
+        data.wilaya is string && data.wilaya.size() >= 1 && data.wilaya.size() <= 80 &&
+        data.phone is string && data.phone.size() >= 4 && data.phone.size() <= 40 &&
+        data.status in ['open', 'in_progress', 'completed'] &&
+        data.createdAt is number &&
+        (!('photoMediaUrl' in data) || (data.photoMediaUrl is string && data.photoMediaUrl.size() <= 500)) &&
+        (!('revealedByCraftsmanName' in data) || (data.revealedByCraftsmanName is string && data.revealedByCraftsmanName.size() <= 120)) &&
+        (!('agreedByCraftsmanName' in data) || (data.agreedByCraftsmanName is string && data.agreedByCraftsmanName.size() <= 120)) &&
+        (!('isAgreed' in data) || data.isAgreed is bool) &&
+        (!('agreementTimeNote' in data) || (data.agreementTimeNote is string && data.agreementTimeNote.size() <= 200)) &&
+        (!('agreementScheduledAt' in data) || data.agreementScheduledAt is number) &&
+        (!('agreementReminderMinutes' in data) || data.agreementReminderMinutes is number) &&
+        (!('cancellationReason' in data) || (data.cancellationReason is string && data.cancellationReason.size() <= 200)) &&
+        (!('customerRatingStars' in data) || (data.customerRatingStars is number && data.customerRatingStars >= 0 && data.customerRatingStars <= 5)) &&
+        (!('customerRatingComment' in data) || (data.customerRatingComment is string && data.customerRatingComment.size() <= 300)) &&
+        (!('customerRatedAt' in data) || data.customerRatedAt is number) &&
+        (!('dialogueJson' in data) || (data.dialogueJson is string && data.dialogueJson.size() <= 20000));
+    }
+
+    function isValidRating(data) {
+      return data.keys().hasAll(['id', 'requestId', 'craftsmanName', 'craft', 'stars', 'comment', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'requestId', 'craftsmanId', 'craftsmanName', 'craft', 'wilaya', 'stars', 'comment', 'customerPhone', 'customerName', 'requestTitle', 'createdAt']) &&
+        data.id is string && data.id.size() >= 1 && data.id.size() <= 128 &&
+        data.requestId is string && data.requestId.size() >= 1 && data.requestId.size() <= 128 &&
+        data.craftsmanName is string && data.craftsmanName.size() >= 1 && data.craftsmanName.size() <= 120 &&
+        data.craft is string && data.craft.size() >= 1 && data.craft.size() <= 80 &&
+        data.stars is number && data.stars >= 1 && data.stars <= 5 &&
+        data.comment is string && data.comment.size() >= 1 && data.comment.size() <= 300 &&
+        data.createdAt is number &&
+        (!('craftsmanId' in data) || (data.craftsmanId is string && data.craftsmanId.size() <= 128)) &&
+        (!('wilaya' in data) || (data.wilaya is string && data.wilaya.size() <= 80)) &&
+        (!('customerPhone' in data) || (data.customerPhone is string && data.customerPhone.size() <= 40)) &&
+        (!('customerName' in data) || (data.customerName is string && data.customerName.size() <= 120)) &&
+        (!('requestTitle' in data) || (data.requestTitle is string && data.requestTitle.size() <= 200));
+    }
+
+    function isValidRecharge(data) {
+      return data.keys().hasAll(['id', 'user', 'phone', 'amount', 'pts', 'status', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'user', 'phone', 'amount', 'pts', 'receiptName', 'status', 'createdAt', 'autoApproved']) &&
+        data.id is string && data.id.size() >= 1 && data.id.size() <= 128 &&
+        data.user is string && data.user.size() >= 1 && data.user.size() <= 120 &&
+        data.phone is string && data.phone.size() >= 4 && data.phone.size() <= 40 &&
+        data.amount is number && data.amount >= 0 && data.amount <= 10000000 &&
+        data.pts is number && data.pts >= 0 && data.pts <= 1000000 &&
+        data.status in ['pending', 'approved', 'rejected'] &&
+        data.createdAt is number;
+    }
+
+    // Connection test path
+    match /test/{docId} {
+      allow get: if isValidId(docId);
+      allow write: if false;
+    }
+
+    // Craftsmen directory across 58 wilayas
+    match /craftsmen/{craftsmanId} {
+      allow get, list: if true;
+      allow create, update: if isValidId(craftsmanId) && isValidCraftsman(incoming()) && incoming().id == craftsmanId;
+      allow delete: if isValidId(craftsmanId) && isAdmin();
+
+      // Work showcase photos (up to 3 slots) - external deletion strictly forbidden
+      match /portfolio/{slotId} {
+        allow get, list: if true;
+        allow create, update: if isValidId(craftsmanId) &&
+          slotId in ['slot_1', 'slot_2', 'slot_3'] &&
+          isValidPortfolioSlot(incoming()) &&
+          incoming().craftsmanId == craftsmanId &&
+          exists(/databases/$(database)/documents/craftsmen/$(craftsmanId));
+        allow delete: if false;
+      }
+    }
+
+    // Customer service requests across 58 wilayas
+    match /requests/{requestId} {
+      allow get, list: if true;
+      allow create, update: if isValidId(requestId) && isValidServiceRequest(incoming()) && incoming().id == requestId;
+      allow delete: if isValidId(requestId) && isAdmin();
+    }
+
+    // Customer star ratings and short comments for craftsmen
+    match /ratings/{ratingId} {
+      allow get, list: if true;
+      allow create, update: if isValidId(ratingId) && isValidRating(incoming()) && incoming().id == ratingId;
+      allow delete: if isValidId(ratingId) && isAdmin();
+    }
+
+    // Recharge receipts
+    match /recharges/{rechargeId} {
+      allow get, list: if true;
+      allow create, update: if isValidId(rechargeId) && isValidRecharge(incoming()) && incoming().id == rechargeId;
+      allow delete: if isValidId(rechargeId) && isAdmin();
+    }
+  }
+}

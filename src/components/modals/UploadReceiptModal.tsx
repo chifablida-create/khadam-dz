@@ -24,8 +24,6 @@ import { getKhadamApiBase } from '../../hooks/useKeepAlive';
 const BARIDIMOB_DIRECT_PLAY_URL =
   typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent)
     ? 'intent://details?id=ru.bpc.mobilebank.bpc#Intent;scheme=market;action=android.intent.action.VIEW;category=android.intent.category.BROWSABLE;package=com.android.vending;S.browser_fallback_url=https%3A%2F%2Fplay.google.com%2Fstore%2Fapps%2Fdetails%3Fid%3Dru.bpc.mobilebank.bpc%26hl%3Dar%26gl%3DDZ;end'
-    : typeof navigator !== 'undefined' && /iPhone|iPad|iPod/i.test(navigator.userAgent)
-    ? 'https://apps.apple.com/dz/app/baridimob/id1481839638'
     : 'https://play.google.com/store/apps/details?id=ru.bpc.mobilebank.bpc&hl=ar&gl=DZ';
 
 function copyRipSynchronously(ripText = '00799999000122089353'): boolean {

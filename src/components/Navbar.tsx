@@ -1,5 +1,5 @@
 import React, { useRef } from 'react';
-import { Lock, Moon, Sun, Coins, UserCheck, Briefcase, Bell, Megaphone } from 'lucide-react';
+import { Moon, Sun, Coins, Bell } from 'lucide-react';
 
 interface NavbarProps {
   userMode: 'craftsman' | 'customer';
@@ -20,8 +20,6 @@ interface NavbarProps {
 }
 
 export const Navbar: React.FC<NavbarProps> = ({
-  userMode,
-  setUserMode,
   points,
   isRegisteredCraftsman = true,
   isDark,
@@ -78,9 +76,18 @@ export const Navbar: React.FC<NavbarProps> = ({
           onClick={handleLogoTap}
           className="flex items-center gap-1.5 min-w-0 select-none cursor-pointer"
         >
-          <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-emerald-600 via-emerald-500 to-lime-400 flex items-center justify-center text-white font-black text-base shadow-sm shrink-0">
-            DZ
-          </div>
+          <img
+            src="/assets/aistudio/icon-512x512_95ee7b58.png"
+            alt="خدّام ديزاد"
+            onError={(e) => {
+              const img = e.currentTarget as HTMLImageElement;
+              if (!img.dataset.fallbackApplied) {
+                img.dataset.fallbackApplied = '1';
+                img.src = './icon-512x512.png?v=20261206';
+              }
+            }}
+            className="w-9 h-9 rounded-xl object-contain shrink-0 shadow-sm"
+          />
           <div className="min-w-0">
             <div className="flex items-center gap-1 leading-none">
               <span className={`font-black text-[15px] tracking-tight truncate ${isDark ? 'text-white' : 'text-black'}`}>
@@ -101,44 +108,7 @@ export const Navbar: React.FC<NavbarProps> = ({
         </div>
 
         {/* Action Controls */}
-        <div className="flex items-center gap-1 shrink-0">
-          {/* Mode Switcher */}
-          <div
-            className={`p-0.5 rounded-xl border flex items-center shrink-0 ${
-              isDark ? 'bg-gray-800/80 border-gray-700' : 'bg-gray-100 border-gray-300'
-            }`}
-          >
-            <button
-              type="button"
-              onClick={() => setUserMode('craftsman')}
-              className={`flex items-center gap-0.5 px-1.5 py-1 rounded-lg text-[10px] font-black transition-all cursor-pointer ${
-                userMode === 'craftsman'
-                  ? 'bg-emerald-600 text-white shadow-xs'
-                  : isDark
-                  ? 'text-gray-300 hover:text-white'
-                  : 'text-black hover:text-emerald-700'
-              }`}
-              title="وضع الحرفي: تصفح وكشف أرقام الزبائن"
-            >
-              <Briefcase className="w-2.5 h-2.5" />
-              <span>حرفي</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setUserMode('customer')}
-              className={`flex items-center gap-0.5 px-1.5 py-1 rounded-lg text-[10px] font-black transition-all cursor-pointer ${
-                userMode === 'customer'
-                  ? 'bg-emerald-600 text-white shadow-xs'
-                  : isDark
-                  ? 'text-gray-300 hover:text-white'
-                  : 'text-black hover:text-emerald-700'
-              }`}
-              title="وضع الزبون: نشر طلب وتقييم العمل"
-            >
-              <UserCheck className="w-2.5 h-2.5" />
-              <span>زبون</span>
-            </button>
-          </div>
+        <div className="flex items-center gap-1.5 shrink-0">
 
           {/* Points Pill / Register Prompt */}
           <button

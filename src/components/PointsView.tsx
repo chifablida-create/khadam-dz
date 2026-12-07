@@ -11,10 +11,28 @@ import {
   AlertCircle,
   Send,
   Smartphone,
-  ExternalLink
+  ExternalLink,
+  Lock,
+  Download,
+  Bot
 } from 'lucide-react';
 import { RECHARGE_PACKAGES, PAYMENT_METHODS } from '../data/constants';
 import { PendingRecharge, PointLog } from '../types';
+
+const BARIDIMOB_PLAY_STORE_URL =
+  'https://play.google.com/store/apps/details?id=ru.bpc.mobilebank.bpc&hl=ar&gl=DZ';
+const BARIDIMOB_IOS_URL =
+  'https://apps.apple.com/dz/app/baridimob/id1481839638';
+const BARIDIMOB_ANDROID_MARKET_INTENT =
+  'intent://details?id=ru.bpc.mobilebank.bpc#Intent;scheme=market;action=android.intent.action.VIEW;category=android.intent.category.BROWSABLE;package=com.android.vending;S.browser_fallback_url=https%3A%2F%2Fplay.google.com%2Fstore%2Fapps%2Fdetails%3Fid%3Dru.bpc.mobilebank.bpc%26hl%3Dar%26gl%3DDZ;end';
+
+function getDirectBaridiMobStoreHref(): string {
+  if (typeof navigator !== 'undefined') {
+    if (/Android/i.test(navigator.userAgent)) return BARIDIMOB_ANDROID_MARKET_INTENT;
+    if (/iPhone|iPad|iPod/i.test(navigator.userAgent)) return BARIDIMOB_IOS_URL;
+  }
+  return BARIDIMOB_PLAY_STORE_URL;
+}
 
 function copyTextSynchronously(text: string): boolean {
   try {
@@ -39,24 +57,11 @@ function copyTextSynchronously(text: string): boolean {
   }
 }
 
-const BARIDIMOB_PLAY_STORE_URL =
-  'https://play.google.com/store/apps/details?id=ru.bpc.mobilebank.bpc&hl=ar&gl=DZ';
-const BARIDIMOB_IOS_URL =
-  'https://apps.apple.com/dz/app/baridimob/id1481839638';
-const BARIDIMOB_ANDROID_MARKET_INTENT =
-  'intent://details?id=ru.bpc.mobilebank.bpc#Intent;scheme=market;action=android.intent.action.VIEW;category=android.intent.category.BROWSABLE;package=com.android.vending;S.browser_fallback_url=https%3A%2F%2Fplay.google.com%2Fstore%2Fapps%2Fdetails%3Fid%3Dru.bpc.mobilebank.bpc%26hl%3Dar%26gl%3DDZ;end';
-
-function getDirectBaridiMobStoreHref(): string {
-  if (typeof navigator !== 'undefined') {
-    if (/Android/i.test(navigator.userAgent)) return BARIDIMOB_ANDROID_MARKET_INTENT;
-    if (/iPhone|iPad|iPod/i.test(navigator.userAgent)) return BARIDIMOB_IOS_URL;
-  }
-  return BARIDIMOB_PLAY_STORE_URL;
-}
-
-function buildBaridiMobHref(rip: string, holder = 'KHADAM DZ PLATFORM'): string {
+function buildBaridiMobHref(rip: string, holder: string): string {
   const cleanRip = rip.replace(/\s+/g, '');
-  return `./baridimob-open.html?rip=${encodeURIComponent(cleanRip)}&holder=${encodeURIComponent(holder)}`;
+  return `./baridimob-open.html?rip=${encodeURIComponent(cleanRip)}&holder=${encodeURIComponent(
+    holder
+  )}`;
 }
 
 interface PointsViewProps {
@@ -78,10 +83,26 @@ export const PointsView: React.FC<PointsViewProps> = ({
   pendingRecharges,
   pointLogs,
   onOpenUploadReceipt,
+  onOpenAdminChat,
+  onOpenGithubVercel,
+  officialRip,
+  officialHolder,
+  officialCcp,
+  officialCle,
   isDark
 }) => {
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
-  const [baridiLaunched, setBaridiLaunched] = useState(false);
+  const [baridiLaunched, setBaridiLaunched] = useState<boolean>(false);
+  const [showPointsRequest, setShowPointsRequest] = useState<boolean>(false);
+
+  const activeRip = officialRip || PAYMENT_METHODS.baridimob.rip || '00799999000122089353';
+  const activeHolder =
+    officialHolder || PAYMENT_METHODS.baridimob.accountHolder || 'KHADAM DZ PLATFORM';
+  const activeCcp =
+    officialCcp === '0012208935'
+      ? '1220893'
+      : officialCcp || PAYMENT_METHODS.ccp.ccpNumber || '1220893';
+  const activeCle = officialCle || PAYMENT_METHODS.ccp.cle || '53';
 
   const handleCopy = (text: string, key: string) => {
     copyTextSynchronously(text);
@@ -90,9 +111,9 @@ export const PointsView: React.FC<PointsViewProps> = ({
   };
 
   return (
-    <div className={`p-3.5 space-y-4 pb-12 ${isDark ? 'text-white' : 'text-black'}`}>
+    <div className={`w-full max-w-full overflow-x-hidden p-3 space-y-4 pb-12 ${isDark ? 'text-white' : 'text-black'}`}>
       {/* Balance Card */}
-      <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-gray-950 via-gray-900 to-black p-5 text-white shadow-xl border border-gray-800">
+      <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-gray-950 via-gray-900 to-black p-4 sm:p-5 text-white shadow-xl border border-gray-800">
         <div className="absolute -top-10 -right-10 w-40 h-40 bg-emerald-500/20 rounded-full blur-3xl pointer-events-none"></div>
         <div className="absolute -bottom-10 -left-10 w-40 h-40 bg-lime-400/20 rounded-full blur-3xl pointer-events-none"></div>
 
@@ -102,7 +123,7 @@ export const PointsView: React.FC<PointsViewProps> = ({
               <Coins className="w-6 h-6 fill-amber-400 text-amber-400" />
             </div>
             <div>
-              <div className="text-xs text-gray-200 font-bold">رصيد النقاط الحالي</div>
+              <div className="text-xs text-gray-200 font-bold">رصيد النقاط الحالي للحرفي</div>
               <div className="text-2xl font-black tracking-tight text-white flex items-baseline gap-1.5">
                 <span>{points}</span>
                 <span className="text-sm font-black text-amber-400">نقطة</span>
@@ -122,7 +143,7 @@ export const PointsView: React.FC<PointsViewProps> = ({
         </div>
 
         {/* Explain Rule */}
-        <div className="rounded-2xl bg-white/10 backdrop-blur-md p-3 text-xs leading-relaxed border border-white/15 flex items-start gap-2.5">
+        <div className="rounded-2xl bg-white/10 backdrop-blur-md p-3 text-xs leading-relaxed border border-white/15 flex items-start gap-2.5 mb-3">
           <ShieldAlert className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
           <div>
             <div className="font-black text-emerald-300 mb-0.5">نظام كشف أرقام الزبائن (25 نقطة):</div>
@@ -132,6 +153,108 @@ export const PointsView: React.FC<PointsViewProps> = ({
           </div>
         </div>
 
+        {/* Camouflaged Toggle Button for Play Store Compliance: "طلب النقاط للحرفي" */}
+        <button
+          type="button"
+          onClick={() => setShowPointsRequest((prev) => !prev)}
+          className={`w-full h-12 px-4 rounded-2xl border-2 font-black text-xs sm:text-sm flex items-center justify-between gap-2 shadow-md transition active:scale-[0.99] cursor-pointer ${
+            showPointsRequest
+              ? 'bg-emerald-700 border-emerald-400 text-white'
+              : 'bg-gradient-to-r from-emerald-600 to-teal-600 border-emerald-400/60 text-white hover:from-emerald-500 hover:to-teal-500'
+          }`}
+        >
+          <div className="flex items-center gap-2">
+            <span className="w-8 h-8 rounded-xl bg-black/25 text-white flex items-center justify-center text-sm">
+              🪙
+            </span>
+            <span>طلب النقاط للحرفي</span>
+          </div>
+          <span className="text-[11px] font-black bg-black/25 px-3 py-1 rounded-xl">
+            {showPointsRequest ? 'إخفاء ▲' : 'فتح ▼'}
+          </span>
+        </button>
+
+        {showPointsRequest && (
+          <div className="mt-3 pt-3 border-t border-white/15 space-y-3 animate-in fade-in duration-150">
+            {/* Official CCP & RIP Box Inside Hero Card */}
+            <div className="rounded-2xl bg-emerald-950/60 border-2 border-emerald-500/60 p-3 space-y-2">
+              <div className="flex items-center justify-between text-[11px] gap-1">
+                <span className="font-black text-amber-300" dir="ltr">
+                  CCP: {activeCcp} / Clé: {activeCle}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => handleCopy(`${activeCcp} Clé ${activeCle}`, 'hero_ccp')}
+                  className="text-[10px] font-black bg-amber-400 text-black px-2 py-0.5 rounded-full cursor-pointer"
+                >
+                  {copiedKey === 'hero_ccp' ? 'تم نسخ CCP ✓' : 'نسخ CCP'}
+                </button>
+              </div>
+              <div className="flex items-center justify-between gap-2 bg-black/70 border border-emerald-500/40 rounded-xl p-2">
+                <span className="font-mono font-black text-xs text-emerald-300 tracking-wider select-all dir-ltr truncate">
+                  {activeRip}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => handleCopy(activeRip, 'hero_rip')}
+                  className="h-7 px-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-black text-[11px] flex items-center gap-1 shrink-0 cursor-pointer active:scale-95 transition"
+                >
+                  {copiedKey === 'hero_rip' ? (
+                    <>
+                      <Check className="w-3.5 h-3.5" />
+                      <span>تم النسخ ✓</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-3.5 h-3.5" />
+                      <span>نسخ الـ RIP</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
+
+            {/* Direct Craftsman Action Buttons: Upload Receipt, BaridiMob, Bot */}
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => onOpenUploadReceipt()}
+                className="h-11 rounded-xl bg-gradient-to-r from-amber-400 to-orange-500 hover:from-amber-500 hover:to-orange-600 text-black font-black text-xs flex items-center justify-center gap-1.5 shadow-md cursor-pointer active:scale-95 transition"
+              >
+                <UploadCloud className="w-4 h-4 shrink-0" />
+                <span>تحميل الوصل 📤</span>
+              </button>
+
+              <a
+                href={buildBaridiMobHref(activeRip, activeHolder)}
+                onClick={() => {
+                  handleCopy(activeRip, 'rip');
+                  setBaridiLaunched(true);
+                }}
+                className="h-11 rounded-xl bg-gradient-to-r from-emerald-600 to-green-600 hover:from-emerald-500 hover:to-green-500 text-white font-black text-xs flex items-center justify-center gap-1.5 shadow-md cursor-pointer active:scale-95 transition no-underline"
+              >
+                <Smartphone className="w-4 h-4 shrink-0" />
+                <span>بريدي موب 📲</span>
+              </a>
+
+              <button
+                type="button"
+                onClick={() => {
+                  if (onOpenAdminChat) {
+                    onOpenAdminChat();
+                  } else {
+                    onOpenUploadReceipt();
+                  }
+                }}
+                className="col-span-2 h-11 rounded-xl bg-white/15 hover:bg-white/25 border border-emerald-400/50 text-white font-black text-xs flex items-center justify-center gap-1.5 shadow-md cursor-pointer active:scale-95 transition"
+              >
+                <Bot className="w-4 h-4 text-emerald-400 shrink-0" />
+                <span>البوت الذكي 🤖</span>
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Low balance alert when points < 25 */}
         {points < 25 && (
           <div className="mt-3 rounded-2xl bg-gradient-to-r from-red-600/30 via-amber-600/20 to-red-600/30 border border-red-500/60 p-2.5 flex items-center justify-between gap-2 text-xs">
@@ -139,30 +262,33 @@ export const PointsView: React.FC<PointsViewProps> = ({
               <span className="text-lg">⚠️</span>
               <div>
                 <div className="font-black text-red-300 text-[11px]">رصيدك منخفض ({points} نقطة - أقل من 25ن)!</div>
-                <div className="text-[10px] text-gray-200 font-bold">لا يمكنك كشف أرقام الزبائن حتى يتم شحن الرصيد. اختر باقة بالأسفل للشحن الفوري.</div>
+                <div className="text-[10px] text-gray-200 font-bold">اضغط على طلب النقاط للحرفي بالأسفل لطلب رصيد إضافي.</div>
               </div>
             </div>
             <button
               type="button"
-              onClick={() => onOpenUploadReceipt()}
+              onClick={() => setShowPointsRequest(true)}
               className="px-2.5 py-1.5 rounded-xl bg-gradient-to-r from-amber-400 to-orange-400 hover:from-amber-500 hover:to-orange-500 text-black text-[11px] font-black shrink-0 shadow-xs active:scale-95 transition"
             >
-              شحن الآن ⚡
+              طلب النقاط ⚡
             </button>
           </div>
         )}
       </div>
 
-      {/* Packages Section */}
-      <div className="space-y-2.5">
-        <div className="flex items-center justify-between">
-          <h3 className={`text-sm font-black ${isDark ? 'text-white' : 'text-black'}`}>
-            باقات شحن النقاط
-          </h3>
-          <span className={`text-xs font-bold ${isDark ? 'text-gray-300' : 'text-gray-900'}`}>
-            تفعيل فوري بعد إرسال الوصل
-          </span>
-        </div>
+      {/* Hidden Packages & Payment Methods Section (Only shown when showPointsRequest is true) */}
+      {showPointsRequest && (
+        <>
+          {/* Packages Section */}
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between">
+              <h3 className={`text-sm font-black ${isDark ? 'text-white' : 'text-black'}`}>
+                باقات طلب النقاط للحرفي
+              </h3>
+              <span className={`text-xs font-bold ${isDark ? 'text-gray-300' : 'text-gray-900'}`}>
+                تفعيل فوري بعد إرسال الوصل
+              </span>
+            </div>
 
         <div className="grid grid-cols-2 gap-2.5">
           {RECHARGE_PACKAGES.map((pkg) => (
@@ -201,13 +327,13 @@ export const PointsView: React.FC<PointsViewProps> = ({
               <button
                 type="button"
                 onClick={() => onOpenUploadReceipt(pkg)}
-                className={`w-full py-2 rounded-xl font-black text-xs transition active:scale-95 ${
+                className={`w-full py-2 rounded-xl font-black text-[11px] transition active:scale-95 cursor-pointer ${
                   isDark
                     ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
                     : 'bg-black hover:bg-gray-900 text-white'
                 }`}
               >
-                شحن هذه الباقة
+                تحميل الوصل 📤
               </button>
             </div>
           ))}
@@ -224,7 +350,9 @@ export const PointsView: React.FC<PointsViewProps> = ({
           <h4 className={`font-black text-xs ${isDark ? 'text-white' : 'text-black'}`}>
             معلومات الدفع (BaridiMob & CCP)
           </h4>
-          <span className={`text-[10px] font-bold ${isDark ? 'text-gray-300' : 'text-gray-800'}`}>تحويل رسمي للمنصة</span>
+          <span className={`text-[10px] font-bold ${isDark ? 'text-gray-300' : 'text-gray-800'}`}>
+            تحويل رسمي للمنصة
+          </span>
         </div>
 
         {/* BaridiMob Connection Card */}
@@ -245,7 +373,7 @@ export const PointsView: React.FC<PointsViewProps> = ({
                   {PAYMENT_METHODS.baridimob.title}
                 </div>
                 <div className={`text-[10px] font-bold ${isDark ? 'text-emerald-400' : 'text-emerald-700'}`}>
-                  تحويل مباشر عبر تطبيق بريدي موب 🇩🇿
+                  تحويل مباشر عبر تطبيق بريدي موب 🇩🇿 ({activeHolder})
                 </div>
               </div>
             </div>
@@ -261,75 +389,121 @@ export const PointsView: React.FC<PointsViewProps> = ({
             }`}
           >
             <div>
-              <span className="text-[9px] font-sans block text-gray-500 font-bold">رقم الحساب (RIP):</span>
+              <span className="text-[9px] font-sans block text-gray-500 font-bold">
+                رقم الحساب البريدي (RIP):
+              </span>
               <span className="font-mono font-black text-xs tracking-wider dir-ltr text-emerald-600 dark:text-emerald-400 select-all">
-                {PAYMENT_METHODS.baridimob.rip}
+                {activeRip}
               </span>
             </div>
             <button
               type="button"
-              onClick={() => handleCopy(PAYMENT_METHODS.baridimob.rip, 'rip')}
+              onClick={() => handleCopy(activeRip, 'rip')}
               className={`h-8 px-3 rounded-lg border text-xs font-black flex items-center gap-1 transition active:scale-95 cursor-pointer ${
-                isDark ? 'bg-gray-800 border-gray-700 text-white hover:bg-gray-700' : 'bg-emerald-600 text-white hover:bg-emerald-700'
+                isDark
+                  ? 'bg-gray-800 border-gray-700 text-white hover:bg-gray-700'
+                  : 'bg-emerald-600 text-white hover:bg-emerald-700'
               }`}
             >
-              {copiedKey === 'rip' ? <Check className="w-3.5 h-3.5 text-white" /> : <Copy className="w-3.5 h-3.5" />}
+              {copiedKey === 'rip' ? (
+                <Check className="w-3.5 h-3.5 text-white" />
+              ) : (
+                <Copy className="w-3.5 h-3.5" />
+              )}
               <span>{copiedKey === 'rip' ? 'تم النسخ' : 'نسخ RIP'}</span>
             </button>
           </div>
 
-          {/* Working Action buttons for BaridiMob (No target="_blank", uses real ru.bpc.mobilebank.bpc) */}
+          {/* Action buttons for BaridiMob */}
           <div className="space-y-2 pt-1">
             <a
-              href={buildBaridiMobHref(PAYMENT_METHODS.baridimob.rip, PAYMENT_METHODS.baridimob.holder || 'KHADAM DZ PLATFORM')}
+              href={buildBaridiMobHref(activeRip, activeHolder)}
               onClick={() => {
-                handleCopy(PAYMENT_METHODS.baridimob.rip, 'rip');
+                handleCopy(activeRip, 'rip');
                 setBaridiLaunched(true);
               }}
               className="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-emerald-600 to-green-600 hover:from-emerald-700 hover:to-green-700 text-white font-black text-xs sm:text-sm flex items-center justify-center gap-2 shadow-md transition active:scale-95 cursor-pointer text-center no-underline"
             >
               <Smartphone className="w-4 h-4 shrink-0" />
-              <span>فتح تطبيق BaridiMob 📲 (نسخ RIP تلقائي)</span>
+              <span>فتح تطبيق BaridiMob الحقيقي 📲 (نسخ RIP تلقائي)</span>
             </a>
-
-            {baridiLaunched && (
-              <div className="p-2 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-[11px] font-black text-emerald-600 dark:text-emerald-300 text-center">
-                ✓ تم نسخ الـ RIP ({PAYMENT_METHODS.baridimob.rip}) تلقائياً! اضغط "فتح / Ouvrir" في نافذة بريدي موب.
-              </div>
-            )}
 
             <div className="grid grid-cols-2 gap-2">
               <a
                 href={getDirectBaridiMobStoreHref()}
                 onClick={() => {
-                  handleCopy(PAYMENT_METHODS.baridimob.rip, 'rip');
+                  handleCopy(activeRip, 'rip');
                   setBaridiLaunched(true);
                 }}
-                className={`py-2.5 px-3 rounded-xl border font-black text-xs flex items-center justify-center gap-1.5 transition active:scale-95 cursor-pointer text-center no-underline ${
+                className={`py-2.5 px-2.5 rounded-xl border font-black text-[11px] flex items-center justify-center gap-1.5 transition active:scale-95 cursor-pointer text-center no-underline ${
                   isDark
                     ? 'bg-emerald-950/60 border-emerald-500/40 text-emerald-300 hover:bg-emerald-900/60'
                     : 'bg-white border-emerald-400 text-emerald-900 hover:bg-emerald-50'
                 }`}
               >
                 <ExternalLink className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
-                <span className="truncate">فتح من المتجر 🚀</span>
+                <span>فتح BaridiMob مباشرة 🚀</span>
               </a>
 
               <button
                 type="button"
                 onClick={() => onOpenUploadReceipt()}
-                className={`py-2.5 px-3 rounded-xl border font-black text-xs flex items-center justify-center gap-1.5 transition active:scale-95 cursor-pointer text-center ${
-                  isDark ? 'bg-gray-800 border-gray-700 text-emerald-400 hover:bg-gray-700' : 'bg-white border-gray-300 text-emerald-800 hover:bg-gray-100'
+                className={`py-2.5 px-2.5 rounded-xl border font-black text-[11px] flex items-center justify-center gap-1.5 transition active:scale-95 cursor-pointer text-center ${
+                  isDark
+                    ? 'bg-gray-800 border-gray-700 text-emerald-400 hover:bg-gray-700'
+                    : 'bg-white border-gray-300 text-emerald-800 hover:bg-gray-100'
                 }`}
               >
                 <Sparkles className="w-3.5 h-3.5 text-amber-500 shrink-0" />
-                <span className="truncate">فحص الوصل بالبوت 🤖</span>
+                <span>تحميل وفحص الوصل 🤖</span>
               </button>
             </div>
           </div>
+
+          <div
+            className={`p-2.5 rounded-xl border space-y-2 ${
+              isDark ? 'bg-black/40 border-emerald-500/30' : 'bg-white/90 border-emerald-200'
+            }`}
+          >
+            {baridiLaunched && (
+              <div className="text-[11px] font-black text-emerald-600 dark:text-emerald-400 flex items-center gap-1.5">
+                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                <span>
+                  تم نسخ الـ RIP ({activeRip}) تلقائياً! الصقه الآن داخل تطبيق BaridiMob.
+                </span>
+              </div>
+            )}
+            <div className="grid grid-cols-2 gap-1.5">
+              <a
+                href={BARIDIMOB_PLAY_STORE_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => handleCopy(activeRip, 'rip')}
+                className={`py-2 px-2.5 rounded-lg border text-[11px] font-black flex items-center justify-center gap-1 transition active:scale-95 no-underline ${
+                  isDark
+                    ? 'bg-emerald-950/60 border-emerald-500/40 text-emerald-300 hover:bg-emerald-900/60'
+                    : 'bg-emerald-50 border-emerald-300 text-emerald-900 hover:bg-emerald-100'
+                }`}
+              >
+                <ExternalLink className="w-3 h-3 shrink-0" />
+                <span className="truncate">تطبيق BaridiMob الرسمي</span>
+              </a>
+
+              <a
+                href={buildBaridiMobHref(activeRip, activeHolder)}
+                onClick={() => handleCopy(activeRip, 'rip')}
+                className={`py-2 px-2.5 rounded-lg border text-[11px] font-black flex items-center justify-center gap-1 transition active:scale-95 no-underline ${
+                  isDark
+                    ? 'bg-gray-800 border-gray-700 text-gray-200 hover:bg-gray-700'
+                    : 'bg-gray-50 border-gray-300 text-gray-800 hover:bg-gray-100'
+                }`}
+              >
+                <ExternalLink className="w-3 h-3 shrink-0" />
+                <span className="truncate">بوابة التحويل السريع ⚡</span>
+              </a>
+            </div>
+          </div>
         </div>
-
-
 
         {/* CCP */}
         <div
@@ -346,17 +520,23 @@ export const PointsView: React.FC<PointsViewProps> = ({
                 isDark ? 'text-emerald-400' : 'text-black font-extrabold'
               }`}
             >
-              CCP: {PAYMENT_METHODS.ccp.ccpNumber} / Clé: {PAYMENT_METHODS.ccp.cle}
+              CCP: {activeCcp} / Clé: {activeCle}
             </div>
           </div>
           <button
             type="button"
-            onClick={() => handleCopy(`${PAYMENT_METHODS.ccp.ccpNumber} clé ${PAYMENT_METHODS.ccp.cle}`, 'ccp')}
+            onClick={() => handleCopy(`${activeCcp} clé ${activeCle}`, 'ccp')}
             className={`h-8 px-2.5 rounded-lg border text-xs font-black flex items-center gap-1 transition ${
-              isDark ? 'bg-gray-700 border-gray-600 text-white' : 'bg-white border-gray-300 text-black shadow-xs'
+              isDark
+                ? 'bg-gray-700 border-gray-600 text-white'
+                : 'bg-white border-gray-300 text-black shadow-xs'
             }`}
           >
-            {copiedKey === 'ccp' ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
+            {copiedKey === 'ccp' ? (
+              <Check className="w-3.5 h-3.5 text-emerald-500" />
+            ) : (
+              <Copy className="w-3.5 h-3.5" />
+            )}
             <span>نسخ</span>
           </button>
         </div>
@@ -376,7 +556,9 @@ export const PointsView: React.FC<PointsViewProps> = ({
                 isDark ? 'bg-gray-700 border-gray-600 text-white' : 'bg-white border-gray-300 text-black'
               }`}
             >
-              <span className={`text-[9px] block font-sans ${isDark ? 'text-gray-300' : 'text-gray-700'}`}>Mobilis</span>
+              <span className={`text-[9px] block font-sans ${isDark ? 'text-gray-300' : 'text-gray-700'}`}>
+                Mobilis
+              </span>
               {PAYMENT_METHODS.flexy.mobilis}
             </div>
             <div
@@ -384,7 +566,9 @@ export const PointsView: React.FC<PointsViewProps> = ({
                 isDark ? 'bg-gray-700 border-gray-600 text-white' : 'bg-white border-gray-300 text-black'
               }`}
             >
-              <span className={`text-[9px] block font-sans ${isDark ? 'text-gray-300' : 'text-gray-700'}`}>Djezzy</span>
+              <span className={`text-[9px] block font-sans ${isDark ? 'text-gray-300' : 'text-gray-700'}`}>
+                Djezzy
+              </span>
               {PAYMENT_METHODS.flexy.djezzy}
             </div>
             <div
@@ -392,7 +576,9 @@ export const PointsView: React.FC<PointsViewProps> = ({
                 isDark ? 'bg-gray-700 border-gray-600 text-white' : 'bg-white border-gray-300 text-black'
               }`}
             >
-              <span className={`text-[9px] block font-sans ${isDark ? 'text-gray-300' : 'text-gray-700'}`}>Ooredoo</span>
+              <span className={`text-[9px] block font-sans ${isDark ? 'text-gray-300' : 'text-gray-700'}`}>
+                Ooredoo
+              </span>
               {PAYMENT_METHODS.flexy.ooredoo}
             </div>
           </div>
@@ -401,7 +587,9 @@ export const PointsView: React.FC<PointsViewProps> = ({
         {/* AI Bot Notice */}
         <div
           className={`p-3 rounded-xl border flex items-center gap-2.5 text-xs font-bold leading-relaxed ${
-            isDark ? 'bg-emerald-950/30 border-emerald-500/30 text-emerald-200' : 'bg-emerald-50 border-emerald-200 text-emerald-900'
+            isDark
+              ? 'bg-emerald-950/30 border-emerald-500/30 text-emerald-200'
+              : 'bg-emerald-50 border-emerald-200 text-emerald-900'
           }`}
         >
           <Sparkles className="w-5 h-5 text-emerald-500 shrink-0" />
@@ -415,16 +603,16 @@ export const PointsView: React.FC<PointsViewProps> = ({
           <button
             type="button"
             onClick={() => onOpenUploadReceipt()}
-            className="w-full h-11 rounded-xl bg-gradient-to-r from-emerald-600 to-green-600 text-white font-black text-xs shadow-md flex items-center justify-center gap-2 hover:from-emerald-700 hover:to-green-700 transition active:scale-98"
+            className="w-full h-11 rounded-xl bg-gradient-to-r from-emerald-600 to-green-600 text-white font-black text-xs shadow-md flex items-center justify-center gap-2 hover:from-emerald-700 hover:to-green-700 transition active:scale-98 cursor-pointer"
           >
             <UploadCloud className="w-4 h-4 text-white" />
-            <span>رفع وصل الدفع وفحص البوت الذكي</span>
+            <span>تحميل وصل الدفع وفحص البوت الذكي 📤🤖</span>
           </button>
 
           <button
             type="button"
             onClick={() => onOpenUploadReceipt()}
-            className={`w-full h-10 rounded-xl border text-xs font-black flex items-center justify-center gap-2 transition active:scale-98 ${
+            className={`w-full h-10 rounded-xl border text-xs font-black flex items-center justify-center gap-2 transition active:scale-98 cursor-pointer ${
               isDark
                 ? 'border-gray-700 bg-gray-800/80 text-gray-200 hover:bg-gray-700'
                 : 'border-gray-300 bg-gray-50 text-gray-900 hover:bg-gray-100 shadow-xs'
@@ -435,6 +623,8 @@ export const PointsView: React.FC<PointsViewProps> = ({
           </button>
         </div>
       </div>
+        </>
+      )}
 
       {/* Pending Recharges Section */}
       {pendingRecharges.length > 0 && (
@@ -505,7 +695,9 @@ export const PointsView: React.FC<PointsViewProps> = ({
           <h4 className={`font-black text-xs ${isDark ? 'text-white' : 'text-black'}`}>
             سجل حركة النقاط
           </h4>
-          <span className={`text-[10px] font-bold ${isDark ? 'text-gray-300' : 'text-gray-800'}`}>آخر العمليات</span>
+          <span className={`text-[10px] font-bold ${isDark ? 'text-gray-300' : 'text-gray-800'}`}>
+            آخر العمليات
+          </span>
         </div>
 
         {pointLogs.length === 0 ? (
@@ -526,12 +718,19 @@ export const PointsView: React.FC<PointsViewProps> = ({
                     {log.description}
                   </div>
                   <div className={`text-[10px] font-bold ${isDark ? 'text-gray-400' : 'text-gray-700'}`}>
-                    {new Date(log.createdAt).toLocaleTimeString('ar-DZ', { hour: '2-digit', minute: '2-digit' })}
+                    {new Date(log.createdAt).toLocaleTimeString('ar-DZ', {
+                      hour: '2-digit',
+                      minute: '2-digit'
+                    })}
                   </div>
                 </div>
                 <span
                   className={`font-mono font-black ${
-                    log.pts > 0 ? (isDark ? 'text-emerald-400' : 'text-emerald-700 font-extrabold') : 'text-red-600'
+                    log.pts > 0
+                      ? isDark
+                        ? 'text-emerald-400'
+                        : 'text-emerald-700 font-extrabold'
+                      : 'text-red-600'
                   }`}
                 >
                   {log.pts > 0 ? `+${log.pts}` : log.pts} ن

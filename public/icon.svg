@@ -1,12 +1,86 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
   <defs>
-    <linearGradient id="grad" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#16a34a"/>
-      <stop offset="50%" stop-color="#22c55e"/>
-      <stop offset="100%" stop-color="#a3e635"/>
+    <linearGradient id="appBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#064e3b" />
+      <stop offset="45%" stop-color="#059669" />
+      <stop offset="100%" stop-color="#022c22" />
     </linearGradient>
+    <linearGradient id="goldRim" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#fde047" />
+      <stop offset="50%" stop-color="#f59e0b" />
+      <stop offset="100%" stop-color="#d97706" />
+    </linearGradient>
+    <linearGradient id="steelTool" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff" />
+      <stop offset="60%" stop-color="#e2e8f0" />
+      <stop offset="100%" stop-color="#94a3b8" />
+    </linearGradient>
+    <radialGradient id="centerGlow" cx="50%" cy="44%" r="50%">
+      <stop offset="0%" stop-color="#34d399" stop-opacity="0.45" />
+      <stop offset="100%" stop-color="#022c22" stop-opacity="0" />
+    </radialGradient>
+    <filter id="dropShadow" x="-15%" y="-15%" width="130%" height="130%">
+      <feDropShadow dx="0" dy="8" stdDeviation="8" flood-color="#000000" flood-opacity="0.45" />
+    </filter>
   </defs>
-  <rect width="512" height="512" rx="128" fill="url(#grad)"/>
-  <rect x="24" y="24" width="464" height="464" rx="104" fill="none" stroke="#ffffff" stroke-width="8" opacity="0.2"/>
-  <text x="256" y="320" font-family="sans-serif" font-size="210" font-weight="900" fill="#ffffff" text-anchor="middle" letter-spacing="-6">DZ</text>
+
+  <!-- Squircle App Icon Base -->
+  <rect width="512" height="512" rx="116" fill="url(#appBg)" />
+  <circle cx="256" cy="230" r="220" fill="url(#centerGlow)" />
+
+  <!-- Outer Golden Frame Border -->
+  <rect x="20" y="20" width="472" height="472" rx="98" fill="none" stroke="url(#goldRim)" stroke-width="8" opacity="0.85" />
+
+  <!-- Central Craftsman Gear Emblem -->
+  <g filter="url(#dropShadow)" transform="translate(256, 222)">
+    <!-- Outer Gear Teeth (8 teeth representing the crafts) -->
+    <g fill="url(#goldRim)">
+      <rect x="-24" y="-156" width="48" height="312" rx="12" />
+      <rect x="-24" y="-156" width="48" height="312" rx="12" transform="rotate(45)" />
+      <rect x="-24" y="-156" width="48" height="312" rx="12" transform="rotate(90)" />
+      <rect x="-24" y="-156" width="48" height="312" rx="12" transform="rotate(135)" />
+    </g>
+
+    <!-- Gear Main Ring -->
+    <circle cx="0" cy="0" r="128" fill="url(#goldRim)" />
+    <circle cx="0" cy="0" r="104" fill="#022c22" stroke="#10b981" stroke-width="6" />
+
+    <!-- Crossed Tool 1: Craftsman Hammer (rotated -42 deg) -->
+    <g transform="rotate(-42)">
+      <!-- Wooden/Gold Handle -->
+      <rect x="-13" y="-75" width="26" height="175" rx="11" fill="url(#goldRim)" stroke="#022c22" stroke-width="3" />
+      <rect x="-9" y="35" width="18" height="55" rx="6" fill="#78350f" />
+      <!-- Steel Hammer Head -->
+      <path d="M-54 -96 H42 C52 -96 58 -86 58 -76 V-54 H-34 L-54 -40 V-64 L-38 -74 H-54 Z" fill="url(#steelTool)" stroke="#0f172a" stroke-width="3" />
+    </g>
+
+    <!-- Crossed Tool 2: Plumber/Mechanic Wrench (rotated +42 deg) -->
+    <g transform="rotate(42)">
+      <!-- Wrench Shaft -->
+      <rect x="-14" y="-70" width="28" height="168" rx="12" fill="url(#steelTool)" stroke="#0f172a" stroke-width="3" />
+      <rect x="-6" y="-20" width="12" height="90" rx="5" fill="#059669" />
+      <!-- Top Wrench Jaw -->
+      <path d="M-40 -95 A42 42 0 1 0 40 -95 L22 -64 L-22 -64 Z" fill="url(#steelTool)" stroke="#0f172a" stroke-width="3" />
+      <circle cx="0" cy="76" r="9" fill="#022c22" />
+    </g>
+
+    <!-- Center Electric Lightning Spark Badge -->
+    <circle cx="0" cy="0" r="30" fill="#059669" stroke="url(#goldRim)" stroke-width="5" />
+    <polygon points="4,-19 -13,3 -1,3 -6,19 14,-3 2,-3" fill="#fde047" />
+  </g>
+
+  <!-- Corner Mini Craft Badges (Water Drop & Paint/Home) -->
+  <circle cx="88" cy="92" r="24" fill="#022c22" stroke="#38bdf8" stroke-width="3.5" />
+  <path d="M88 75 C88 75 100 90 100 97 A12 12 0 1 1 76 97 C76 90 88 75 88 75 Z" fill="#38bdf8" />
+
+  <circle cx="424" cy="92" r="24" fill="#022c22" stroke="#fbbf24" stroke-width="3.5" />
+  <polygon points="424,74 441,90 434,90 434,106 414,106 414,90 407,90" fill="#fbbf24" />
+
+  <!-- Bottom Brand Ribbon: KHADAM DZ -->
+  <g filter="url(#dropShadow)">
+    <rect x="64" y="392" width="384" height="78" rx="39" fill="#022c22" stroke="url(#goldRim)" stroke-width="5" />
+    <text x="256" y="445" font-family="Arial Black, Impact, sans-serif" font-size="44" font-weight="900" fill="#ffffff" text-anchor="middle" letter-spacing="2">
+      KHADAM <tspan fill="#fbbf24">DZ</tspan>
+    </text>
+  </g>
 </svg>

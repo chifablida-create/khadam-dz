@@ -25,9 +25,12 @@ import {
   User,
   PhoneOff,
   FileText,
-  X
+  X,
+  Camera,
+  ZoomIn
 } from 'lucide-react';
 import { RequestItem, CraftsmanUser, RatingItem } from '../types';
+import { resolveSafeImageSrc } from '../utils/imageCompressor';
 import {
   CRAFTS_LIST,
   WILAYAS_DZ,
@@ -118,6 +121,7 @@ interface HomeFeedProps {
   onOpenUploadReceipt?: () => void;
   onOpenAdminChat?: () => void;
   onNavigatePoints?: () => void;
+  onNavigateAccount?: () => void;
   points?: number;
   officialRip?: string;
   officialHolder?: string;
@@ -159,6 +163,7 @@ export const HomeFeed: React.FC<HomeFeedProps> = ({
   onRevealPhone,
   onSelectRequest,
   onOpenCreateModal,
+  onNavigateAccount,
   craftsmanCraft = 'بلومبي',
   craftsmanName = '',
   onToggleAgreeRequest,
@@ -197,6 +202,7 @@ export const HomeFeed: React.FC<HomeFeedProps> = ({
     () => getBrowserNotificationPermission()
   );
   const [now, setNow] = useState<number>(() => Date.now());
+  const [lightboxItem, setLightboxItem] = useState<{ src: string; caption?: string } | null>(null);
 
   useEffect(() => {
     const interval = setInterval(() => {
@@ -635,6 +641,56 @@ export const HomeFeed: React.FC<HomeFeedProps> = ({
                     </p>
                   )}
 
+                  {Array.isArray(craftsman.workPhotos) &&
+                    craftsman.workPhotos.length > 0 && (() => {
+                      const validPhotos = craftsman.workPhotos
+                        .map((wp) => ({
+                          ...wp,
+                          src: resolveSafeImageSrc(wp.imageUrl, wp.mediaUrl)
+                        }))
+                        .filter((wp) => Boolean(wp.src))
+                        .slice(0, 3);
+                      if (validPhotos.length === 0) return null;
+                      return (
+                        <div
+                          onClick={(e) => e.stopPropagation()}
+                          className="mt-2.5 space-y-1.5"
+                        >
+                          <div className="flex items-center gap-1 text-[11px] font-bold text-emerald-700 dark:text-emerald-400">
+                            <Camera className="w-3.5 h-3.5" />
+                            <span>صور من أعمال الحرفي ({validPhotos.length})</span>
+                          </div>
+                          <div className="grid grid-cols-3 gap-2">
+                            {validPhotos.map((wp) => (
+                              <button
+                                key={wp.id}
+                                type="button"
+                                onClick={() =>
+                                  setLightboxItem({ src: wp.src, caption: wp.caption || displayName })
+                                }
+                                className={`rounded-xl border overflow-hidden text-right cursor-pointer transition hover:opacity-95 ${
+                                  isDark
+                                    ? 'bg-gray-900 border-gray-700'
+                                    : 'bg-white border-slate-200'
+                                }`}
+                              >
+                                <img
+                                  src={wp.src}
+                                  alt={wp.caption || displayName}
+                                  className="w-full h-18 object-cover"
+                                />
+                                {wp.caption && (
+                                  <div className="px-1.5 py-1 text-[10px] font-bold truncate">
+                                    {wp.caption}
+                                  </div>
+                                )}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      );
+                    })()}
+
                   <div
                     onClick={(e) => e.stopPropagation()}
                     className="mt-2.5 flex items-center gap-2 flex-wrap"
@@ -700,13 +756,6 @@ export const HomeFeed: React.FC<HomeFeedProps> = ({
               const icon = getCraftIcon(req.craft);
               const cleanPhone = req.phone.replace(/\s+/g, '');
               const relativeText = formatRelativeTime(req.createdAt, now);
-              const exactTime = formatExactPostedTime(req.createdAt);
-              const activeCraftsmanLabel = (
-                req.agreedByCraftsmanName ||
-                req.revealedByCraftsmanName ||
-                (isRevealed ? craftsmanName : '') ||
-                ''
-              ).trim();
               const isCustomerAgreed = Boolean(
                 req.isAgreed ||
                   req.agreedByCraftsmanName ||
@@ -714,14 +763,7 @@ export const HomeFeed: React.FC<HomeFeedProps> = ({
                   req.status === 'completed'
               );
               const hasCancellation = Boolean(!isCustomerAgreed && req.cancellationReason);
-              const hasOfferOrInteraction = Boolean(
-                activeCraftsmanLabel || isCustomerAgreed || hasCancellation || isRevealed
-              );
-              const offersCount = hasOfferOrInteraction ? 1 : 0;
 
-              const matchedCraftsman = activeCraftsmanLabel
-                ? craftsmen.find((c) => c.name === activeCraftsmanLabel)
-                : undefined;
               const matchedRating = ratings.find((rt) => rt.requestId === req.id);
               const starsVal = matchedRating?.stars || req.customerRatingStars || 0;
               const commentVal = matchedRating?.comment || req.customerRatingComment || '';
@@ -751,7 +793,7 @@ export const HomeFeed: React.FC<HomeFeedProps> = ({
                     }
                     className="px-4 py-3.5 cursor-pointer select-none"
                   >
-                    {/* Metadata Line: time · wilaya · craft · offers · 25ن · chevron */}
+                    {/* Metadata Line: time · wilaya · craft · 25ن · chevron (Customer Info Only) */}
                     <div className="flex items-center justify-between gap-2 text-xs text-slate-500 dark:text-gray-400">
                       <div className="flex items-center gap-1.5 flex-wrap min-w-0">
                         <span className="font-medium whitespace-nowrap">{relativeText}</span>
@@ -761,17 +803,15 @@ export const HomeFeed: React.FC<HomeFeedProps> = ({
                         <span className="font-medium whitespace-nowrap">
                           {icon} {req.craft}
                         </span>
-                        {offersCount > 0 && (
-                          <>
-                            <span aria-hidden="true">·</span>
-                            <span className="font-semibold text-slate-700 dark:text-gray-300 whitespace-nowrap">
-                              {offersCount} عرض
-                            </span>
-                          </>
-                        )}
                       </div>
 
                       <div className="flex items-center gap-2 shrink-0">
+                        {resolveSafeImageSrc(req.photoUrl, req.photoMediaUrl) && (
+                          <span className="bg-sky-500/15 text-sky-700 dark:text-sky-300 font-bold text-[10px] px-2 py-0.5 rounded-full inline-flex items-center gap-1">
+                            <Camera className="w-3 h-3" />
+                            <span>صورة</span>
+                          </span>
+                        )}
                         {userMode === 'craftsman' && !isRevealed && (
                           <span className="bg-amber-400 text-amber-950 font-black text-[11px] px-2 py-0.5 rounded-full leading-none tabular-nums">
                             25ن
@@ -799,52 +839,6 @@ export const HomeFeed: React.FC<HomeFeedProps> = ({
                       {req.priority ? 'مستعجل: ' : ''}
                       {req.title}
                     </h3>
-
-                    {/* Circular Craftsman Avatar Row (only when not expanded, matching screenshots 1,2,4,6) */}
-                    {!isExpanded && hasOfferOrInteraction && (
-                      <div className="mt-2.5 flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            if (activeCraftsmanLabel && onOpenCraftsmanProfileByName) {
-                              onOpenCraftsmanProfileByName(activeCraftsmanLabel, req.craft);
-                            } else {
-                              setExpandedRequestId(req.id);
-                            }
-                          }}
-                          title={activeCraftsmanLabel || `حرفي ${req.craft}`}
-                          className={`relative w-9 h-9 rounded-full flex items-center justify-center text-xs font-black shrink-0 cursor-pointer ${
-                            isCustomerAgreed
-                              ? 'ring-2 ring-emerald-500 bg-emerald-100 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-200'
-                              : hasCancellation
-                              ? 'ring-2 ring-rose-500 bg-rose-100 text-rose-900 dark:bg-rose-950 dark:text-rose-200'
-                              : 'ring-2 ring-sky-500 bg-sky-100 text-sky-900 dark:bg-sky-950 dark:text-sky-200'
-                          }`}
-                        >
-                          <span>
-                            {(activeCraftsmanLabel || req.craft || 'ح').trim().charAt(0)}
-                          </span>
-                          <span
-                            className={`absolute -bottom-1 -right-1 w-4 h-4 rounded-full flex items-center justify-center text-white border border-white dark:border-gray-900 ${
-                              isCustomerAgreed
-                                ? 'bg-emerald-500'
-                                : hasCancellation
-                                ? 'bg-rose-500'
-                                : 'bg-sky-500'
-                            }`}
-                          >
-                            {isCustomerAgreed ? (
-                              <Calendar className="w-2.5 h-2.5" />
-                            ) : hasCancellation ? (
-                              <PhoneOff className="w-2.5 h-2.5" />
-                            ) : (
-                              <FileText className="w-2.5 h-2.5" />
-                            )}
-                          </span>
-                        </button>
-                      </div>
-                    )}
                   </div>
 
                   {/* Expanded Inline Details View (matching Screenshots 3, 5, 6) */}
@@ -971,6 +965,40 @@ export const HomeFeed: React.FC<HomeFeedProps> = ({
                         </p>
                       </div>
 
+                      {/* Optional Customer Problem Photo */}
+                      {(() => {
+                        const reqPhotoSrc = resolveSafeImageSrc(req.photoUrl, req.photoMediaUrl);
+                        if (!reqPhotoSrc) return null;
+                        return (
+                          <div className="space-y-1.5">
+                            <div className="text-[11px] font-bold text-sky-600 dark:text-sky-400 flex items-center gap-1">
+                              <Camera className="w-3.5 h-3.5" />
+                              <span>صورة المشكل المرفقة من الزبون</span>
+                            </div>
+                            <div className="relative rounded-2xl overflow-hidden border border-slate-200 dark:border-gray-700 bg-black/5">
+                              <img
+                                src={reqPhotoSrc}
+                                alt={req.title}
+                                onClick={() =>
+                                  setLightboxItem({ src: reqPhotoSrc, caption: req.title })
+                                }
+                                className="w-full max-h-56 object-cover cursor-pointer"
+                              />
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setLightboxItem({ src: reqPhotoSrc, caption: req.title })
+                                }
+                                className="absolute bottom-2 left-2 px-2.5 py-1 rounded-lg bg-black/65 text-white text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                              >
+                                <ZoomIn className="w-3 h-3" />
+                                <span>تكبير الصورة</span>
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })()}
+
                       {/* Centered Primary Green Pill CTA + More Menu (like Screenshot 3 & 5) */}
                       <div className="flex items-center justify-center gap-3 pt-1">
                         {userMode === 'craftsman' && !isRevealed ? (
@@ -1031,221 +1059,137 @@ export const HomeFeed: React.FC<HomeFeedProps> = ({
                         </button>
                       </div>
 
-                      {/* Offers / Craftsman Timeline inside Expanded Card (Screenshot 5) */}
-                      {(hasOfferOrInteraction || (isRevealed && userMode === 'craftsman')) && (
+                      {/* Request Status & Revealed Craftsman Controls (Strictly no craftsman profile/promo card inside customer cards) */}
+                      {(isCustomerAgreed || hasCancellation || (userMode === 'craftsman' && isRevealed)) && (
                         <div className="pt-2 space-y-2.5">
-                          <div className="text-xs font-bold text-slate-500 dark:text-gray-400">
-                            العروض ({offersCount})
-                          </div>
-                          <div className="text-[11px] text-slate-500 dark:text-gray-400 -mt-1.5">
-                            اضغط على الحرفي لعرض ملفه وتقييماته
-                          </div>
+                          {isCustomerAgreed && (() => {
+                            const cardCountdown = getAppointmentCountdownInfo(
+                              req.agreementScheduledAt ||
+                                resolveAgreementScheduledTimestamp(req.agreementTimeNote || ''),
+                              req.agreementReminderMinutes || 30,
+                              now
+                            );
+                            const cardGoogleCalUrl = buildGoogleCalendarUrl(req, {
+                              canShowPhone: isRevealed
+                            });
 
-                          <div
-                            className={`rounded-2xl p-3.5 border space-y-2.5 ${
-                              isDark
-                                ? 'bg-[#1a1f30] border-gray-800'
-                                : 'bg-white border-slate-200/80 shadow-2xs'
-                            }`}
-                          >
-                            <div className="flex items-start gap-3">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  if (activeCraftsmanLabel && onOpenCraftsmanProfileByName) {
-                                    onOpenCraftsmanProfileByName(activeCraftsmanLabel, req.craft);
-                                  }
-                                }}
-                                className={`relative w-11 h-11 rounded-full flex items-center justify-center text-sm font-black shrink-0 cursor-pointer ${
-                                  isCustomerAgreed
-                                    ? 'ring-2 ring-emerald-500 bg-emerald-100 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-200'
-                                    : hasCancellation
-                                    ? 'ring-2 ring-rose-500 bg-rose-100 text-rose-900 dark:bg-rose-950 dark:text-rose-200'
-                                    : 'ring-2 ring-sky-500 bg-sky-100 text-sky-900 dark:bg-sky-950 dark:text-sky-200'
-                                }`}
-                              >
-                                <span>
-                                  {(activeCraftsmanLabel || req.craft || 'ح').trim().charAt(0)}
-                                </span>
-                                <span
-                                  className={`absolute -bottom-1 -right-1 w-4 h-4 rounded-full flex items-center justify-center text-white border border-white dark:border-gray-900 ${
-                                    isCustomerAgreed
-                                      ? 'bg-emerald-500'
-                                      : hasCancellation
-                                      ? 'bg-rose-500'
-                                      : 'bg-sky-500'
-                                  }`}
-                                >
-                                  {isCustomerAgreed ? (
-                                    <Calendar className="w-2.5 h-2.5" />
-                                  ) : hasCancellation ? (
-                                    <PhoneOff className="w-2.5 h-2.5" />
-                                  ) : (
-                                    <FileText className="w-2.5 h-2.5" />
-                                  )}
-                                </span>
-                              </button>
-
-                              <div className="flex-1 min-w-0 space-y-1.5">
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    if (activeCraftsmanLabel && onOpenCraftsmanProfileByName) {
-                                      onOpenCraftsmanProfileByName(activeCraftsmanLabel, req.craft);
-                                    }
-                                  }}
-                                  className="text-sm font-bold text-sky-600 dark:text-sky-400 hover:underline text-right cursor-pointer"
-                                >
-                                  {activeCraftsmanLabel || `حرفي ${req.craft}`}
-                                </button>
-
-                                <div className="flex items-center gap-2 text-xs font-bold flex-wrap">
-                                  <span className="inline-flex items-center gap-0.5 text-slate-800 dark:text-gray-200">
-                                    {(matchedCraftsman?.baseAvg ?? 4.8).toFixed(1)}
-                                    <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400 inline" />
-                                    <span className="text-slate-500 font-normal">
-                                      ({matchedCraftsman?.baseCount ?? 6} تقييمات)
-                                    </span>
-                                  </span>
-                                  <span className="bg-slate-100 dark:bg-gray-800 text-slate-600 dark:text-gray-300 px-2.5 py-0.5 rounded-full text-[11px]">
-                                    {matchedCraftsman?.wilaya || req.wilaya}
-                                  </span>
+                            return (
+                              <div className="space-y-1.5">
+                                <div className="bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 text-xs font-bold px-3 py-2 rounded-xl">
+                                  🤝 حالة الطلب: تم الاتفاق على الموعد (
+                                  {req.agreementTimeNote ||
+                                    formatScheduledAppointmentAr(req.agreementScheduledAt) ||
+                                    'محدد'}
+                                  )
                                 </div>
 
-                                <div className="inline-block bg-slate-100 dark:bg-gray-800/80 text-slate-800 dark:text-gray-200 text-xs px-3 py-2 rounded-xl">
-                                  متوفر الآن. في خدمتكم.
-                                </div>
-                                {exactTime && (
-                                  <div className="text-[11px] text-slate-400">{exactTime}</div>
-                                )}
-
-                                {isCustomerAgreed && (() => {
-                                  const cardCountdown = getAppointmentCountdownInfo(
-                                    req.agreementScheduledAt ||
-                                      resolveAgreementScheduledTimestamp(req.agreementTimeNote || ''),
-                                    req.agreementReminderMinutes || 30,
-                                    now
-                                  );
-                                  const cardGoogleCalUrl = buildGoogleCalendarUrl(req, {
-                                    canShowPhone: isRevealed
-                                  });
-
-                                  return (
-                                    <div className="space-y-1.5 pt-1">
-                                      <div className="bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 text-xs font-bold px-3 py-2 rounded-xl">
-                                        خلاص، تفاهمت مع الزبون. الموعد:{' '}
-                                        {req.agreementTimeNote ||
-                                          formatScheduledAppointmentAr(req.agreementScheduledAt) ||
-                                          'محدد'}
-                                      </div>
-
-                                      <div className="flex items-center gap-2 flex-wrap text-[11px]">
-                                        {cardCountdown && (
-                                          <span className="font-bold text-amber-600 dark:text-amber-400">
-                                            {cardCountdown.badgeText}
-                                          </span>
-                                        )}
-                                        <a
-                                          href={cardGoogleCalUrl}
-                                          target="_blank"
-                                          rel="noopener noreferrer"
-                                          className="text-sky-600 dark:text-sky-400 font-bold hover:underline inline-flex items-center gap-1"
-                                        >
-                                          <Calendar className="w-3 h-3" />
-                                          <span>تقويم Google</span>
-                                        </a>
-                                        <button
-                                          type="button"
-                                          onClick={() =>
-                                            downloadAppointmentIcsFile(req, {
-                                              canShowPhone: isRevealed
-                                            })
-                                          }
-                                          className="text-slate-600 dark:text-gray-300 font-bold hover:underline inline-flex items-center gap-1 cursor-pointer"
-                                        >
-                                          <Download className="w-3 h-3" />
-                                          <span>ملف .ics</span>
-                                        </button>
-                                        {onTriggerAppointmentReminderNow && (
-                                          <button
-                                            type="button"
-                                            onClick={() => onTriggerAppointmentReminderNow(req)}
-                                            className="text-emerald-600 dark:text-emerald-400 font-bold hover:underline cursor-pointer"
-                                          >
-                                            🔔 تذكير
-                                          </button>
-                                        )}
-                                      </div>
-                                    </div>
-                                  );
-                                })()}
-
-                                {hasCancellation && (
-                                  <div className="bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 text-xs font-bold px-3 py-2 rounded-xl">
-                                    ما تفاهمناش — السبب: {req.cancellationReason}
+                                {isRevealed && (
+                                  <div className="flex items-center gap-2 flex-wrap text-[11px]">
+                                    {cardCountdown && (
+                                      <span className="font-bold text-amber-600 dark:text-amber-400">
+                                        {cardCountdown.badgeText}
+                                      </span>
+                                    )}
+                                    <a
+                                      href={cardGoogleCalUrl}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="text-sky-600 dark:text-sky-400 font-bold hover:underline inline-flex items-center gap-1"
+                                    >
+                                      <Calendar className="w-3 h-3" />
+                                      <span>تقويم Google</span>
+                                    </a>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        downloadAppointmentIcsFile(req, {
+                                          canShowPhone: isRevealed
+                                        })
+                                      }
+                                      className="text-slate-600 dark:text-gray-300 font-bold hover:underline inline-flex items-center gap-1 cursor-pointer"
+                                    >
+                                      <Download className="w-3 h-3" />
+                                      <span>ملف .ics</span>
+                                    </button>
+                                    {onTriggerAppointmentReminderNow && (
+                                      <button
+                                        type="button"
+                                        onClick={() => onTriggerAppointmentReminderNow(req)}
+                                        className="text-emerald-600 dark:text-emerald-400 font-bold hover:underline cursor-pointer"
+                                      >
+                                        🔔 تذكير
+                                      </button>
+                                    )}
                                   </div>
                                 )}
                               </div>
-                            </div>
+                            );
+                          })()}
 
-                            {/* Inline Craftsman Agreement / Cancel Editor */}
-                            {userMode === 'craftsman' &&
-                              (isRevealed || activeCraftsmanLabel) &&
-                              (onUpdateAgreementDetails || onToggleAgreeRequest) && (
-                                <div className="pt-2 border-t border-slate-100 dark:border-gray-800 space-y-2">
-                                  <div className="flex items-center gap-2 flex-wrap">
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        if (
-                                          editingCardId === req.id &&
-                                          editingCardMode === 'agree'
-                                        ) {
-                                          setEditingCardId(null);
-                                        } else {
-                                          setEditingCardId(req.id);
-                                          setEditingCardMode('agree');
-                                          setCardTimeNote(req.agreementTimeNote || '');
-                                          const initTs =
-                                            req.agreementScheduledAt &&
-                                            req.agreementScheduledAt > 1000000000000
-                                              ? req.agreementScheduledAt
-                                              : resolveAgreementScheduledTimestamp(
-                                                  req.agreementTimeNote || ''
-                                                );
-                                          setCardScheduledDatetime(
-                                            timestampToDatetimeLocalValue(initTs)
-                                          );
-                                          setCardReminderMins(
-                                            Number(req.agreementReminderMinutes) || 30
-                                          );
-                                        }
-                                      }}
-                                      className="h-8 px-3 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 text-xs font-bold cursor-pointer"
-                                    >
-                                      🤝 تفاهمت + موعد
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        if (
-                                          editingCardId === req.id &&
-                                          editingCardMode === 'cancel'
-                                        ) {
-                                          setEditingCardId(null);
-                                          setCardCancelError(null);
-                                        } else {
-                                          setEditingCardId(req.id);
-                                          setEditingCardMode('cancel');
-                                          setCardCancelReason(req.cancellationReason || '');
-                                          setCardCancelError(null);
-                                        }
-                                      }}
-                                      className="h-8 px-3 rounded-lg bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 text-xs font-bold cursor-pointer"
-                                    >
-                                      ✕ ما تفاهمناش (السبب)
-                                    </button>
-                                  </div>
+                          {hasCancellation && (
+                            <div className="bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 text-xs font-bold px-3 py-2 rounded-xl">
+                              ⚠️ تم إلغاء الموعد السابق — السبب: {req.cancellationReason}
+                            </div>
+                          )}
+
+                          {/* Inline Craftsman Agreement / Cancel Editor (only for registered craftsman who revealed this request) */}
+                          {userMode === 'craftsman' &&
+                            isRevealed &&
+                            (onUpdateAgreementDetails || onToggleAgreeRequest) && (
+                              <div className="pt-2 border-t border-slate-100 dark:border-gray-800 space-y-2">
+                                <div className="flex items-center gap-2 flex-wrap">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      if (
+                                        editingCardId === req.id &&
+                                        editingCardMode === 'agree'
+                                      ) {
+                                        setEditingCardId(null);
+                                      } else {
+                                        setEditingCardId(req.id);
+                                        setEditingCardMode('agree');
+                                        setCardTimeNote(req.agreementTimeNote || '');
+                                        const initTs =
+                                          req.agreementScheduledAt &&
+                                          req.agreementScheduledAt > 1000000000000
+                                            ? req.agreementScheduledAt
+                                            : resolveAgreementScheduledTimestamp(
+                                                req.agreementTimeNote || ''
+                                              );
+                                        setCardScheduledDatetime(
+                                          timestampToDatetimeLocalValue(initTs)
+                                        );
+                                        setCardReminderMins(
+                                          Number(req.agreementReminderMinutes) || 30
+                                        );
+                                      }
+                                    }}
+                                    className="h-8 px-3 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 text-xs font-bold cursor-pointer"
+                                  >
+                                    🤝 تفاهمت + موعد
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      if (
+                                        editingCardId === req.id &&
+                                        editingCardMode === 'cancel'
+                                      ) {
+                                        setEditingCardId(null);
+                                        setCardCancelError(null);
+                                      } else {
+                                        setEditingCardId(req.id);
+                                        setEditingCardMode('cancel');
+                                        setCardCancelReason(req.cancellationReason || '');
+                                        setCardCancelError(null);
+                                      }
+                                    }}
+                                    className="h-8 px-3 rounded-lg bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 text-xs font-bold cursor-pointer"
+                                  >
+                                    ✕ ما تفاهمناش (السبب)
+                                  </button>
+                                </div>
 
                                   {editingCardId === req.id && editingCardMode === 'agree' && (
                                     <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-gray-900 border border-slate-200 dark:border-gray-700 space-y-2">
@@ -1415,9 +1359,8 @@ export const HomeFeed: React.FC<HomeFeedProps> = ({
                                       </div>
                                     </div>
                                   )}
-                                </div>
+                                  </div>
                               )}
-                          </div>
                         </div>
                       )}
 
@@ -1470,6 +1413,35 @@ export const HomeFeed: React.FC<HomeFeedProps> = ({
         <Plus className="w-5 h-5 stroke-[2.5]" />
         <span>أضف طلبك</span>
       </button>
+
+      {lightboxItem && (
+        <div
+          onClick={() => setLightboxItem(null)}
+          className="fixed inset-0 z-[70] bg-black/90 flex items-center justify-center p-4"
+        >
+          <div onClick={(e) => e.stopPropagation()} className="max-w-md w-full space-y-3 text-center">
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={() => setLightboxItem(null)}
+                className="w-9 h-9 rounded-full bg-white/15 text-white flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <img
+              src={lightboxItem.src}
+              alt={lightboxItem.caption || 'معاينة الصورة'}
+              className="w-full max-h-[70vh] object-contain rounded-2xl bg-black"
+            />
+            {lightboxItem.caption && (
+              <p className="text-sm font-bold text-white bg-white/10 px-4 py-2.5 rounded-xl">
+                {lightboxItem.caption}
+              </p>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 };

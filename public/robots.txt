@@ -1,0 +1,13 @@
+User-agent: *
+Allow: /
+
+User-agent: Googlebot
+Allow: /
+
+Sitemap: https://www.khadmadz.com/sitemap.xml
+Sitemap: https://khadmadz.com/sitemap.xml
+Sitemap: https://khadmadz.vercel.app/sitemap.xml
+Sitemap: https://khadam-dz-qsw8.vercel.app/sitemap.xml
+Sitemap: https://khadam-dz-2q6o.vercel.app/sitemap.xml
+Sitemap: https://khadam-dz-adua.vercel.app/sitemap.xml
+Sitemap: https://chifablida-create.github.io/khadam-dz/sitemap.xml

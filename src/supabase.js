@@ -55,6 +55,40 @@ const pendingOutboundDemandes = new Map();
 const pendingOutboundArtisans = new Map();
 const pendingOutboundPoints = new Map();
 
+const PENDING_OUTBOUND_DEMANDES_STORAGE_KEY = 'kdz_pending_outbound_demandes_v1';
+
+function persistPendingOutboundDemandes() {
+  if (typeof window === 'undefined' || !window.localStorage) return;
+  try {
+    const entries = Array.from(pendingOutboundDemandes.entries()).slice(-50);
+    if (entries.length === 0) {
+      window.localStorage.removeItem(PENDING_OUTBOUND_DEMANDES_STORAGE_KEY);
+    } else {
+      window.localStorage.setItem(PENDING_OUTBOUND_DEMANDES_STORAGE_KEY, JSON.stringify(entries));
+    }
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+function hydratePendingOutboundDemandes() {
+  if (typeof window === 'undefined' || !window.localStorage) return;
+  try {
+    const raw = window.localStorage.getItem(PENDING_OUTBOUND_DEMANDES_STORAGE_KEY);
+    if (!raw) return;
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) {
+      for (const pair of parsed) {
+        if (Array.isArray(pair) && pair[0] && pair[1]) {
+          pendingOutboundDemandes.set(String(pair[0]), pair[1]);
+        }
+      }
+    }
+  } catch {
+    // ignore parse errors
+  }
+}
+
 if (Array.isArray(INITIAL_REQUESTS)) {
   for (const r of sortRequestsNewestFirst(INITIAL_REQUESTS)) {
     if (r && r.id) {
@@ -101,13 +135,21 @@ function unpackTextAndMeta(rawText) {
 }
 
 const CRAFTSMAN_AD_DEMANDE_IDS = new Set([
+  'r_1795938176019',
   'r_1794865802107',
   'r_1794843332786',
   'r_test_check_1',
+  'req_social_1795636386136_gvn',
   'req_fb_live_1793136505389',
   'req_fb_adm_1793126302923',
   'req_fb_live_1793123330146',
   'req_social_1793119632873_ntj',
+  'req_cr_c_fb_adm_1793182336382',
+  'req_cr_c_fb_live_1793136505402',
+  'req_cr_c_parsed_1793136812790',
+  'req_cr_c_fb_adm_1793126302934',
+  'req_cr_c_fb_live_1793123330150',
+  'req_cr_c_social_1793119632909_2q6',
   'req_cr_cp1',
   'req_cr_cp2',
   'req_cr_cp3',
@@ -146,24 +188,47 @@ export function isCraftsmanAdInCustomerFeed(item) {
   if (String(item.status || '') === 'craftsman_ad_hidden') return true;
 
   const titleStr = String(item.title || item.client_name || '').trim();
-  const descStr = String(item.desc || item.message || '').trim();
+  const descStr = String(item.desc || item.message || '').split(KDZ_META_MARKER)[0].trim();
+
+  // Reject synthetic/mock Facebook bot pool requests (allow only real Graph API req_fb_real_* / req_graph_*)
+  if (
+    !idStr.startsWith('req_fb_real_') &&
+    !idStr.startsWith('req_graph_') &&
+    (idStr.startsWith('req_social_') ||
+      idStr.startsWith('req_fb_live_') ||
+      idStr.startsWith('req_fb_adm_') ||
+      idStr.startsWith('req_cr_c_fb_') ||
+      idStr.startsWith('req_cr_c_parsed_') ||
+      idStr.startsWith('req_cr_c_social_') ||
+      descStr.includes('طلب مجلوب آلياً بواسطة بوت الفيسبوك') ||
+      descStr.includes('طلب مجلوب آلياً من تعليقات صفحة فيسبوك الرسمية') ||
+      descStr.includes('طلب مجلوب آلياً بواسطة بوت إنستغرام'))
+  ) {
+    return true;
+  }
+
+  const cancelStr = String(item.cancellationReason || '').trim();
+  if (/انا\s*حر+ا?في|أنا\s*حر+ا?في|طلع\s*حر+ا?في|حرفي\s*ماشي\s*زبون|اعلان\s*حرفي/i.test(cancelStr)) {
+    return true;
+  }
+
   const combined = `${titleStr} ${descStr}`;
 
   if (
-    /صباغ بنتار|حداة عامة|حدادة عامة|حرفي معتمد متاح|متوفر حالياً لتنفيذ أشغال|أحمد - سباك محترف|أحمد - بلومبي محترف/i.test(
+    /صباغ\s*بنتار|حداة\s*عامة|حدادة\s*عامة|حرفي\s*معتمد\s*متاح|متوفر\s*حالياً\s*لتنفيذ\s*أشغال|أحمد\s*-\s*سباك\s*محترف|أحمد\s*-\s*بلومبي\s*محترف/i.test(
       combined
     )
   ) {
     return true;
   }
 
-  // If title/desc is purely a craftsman greeting/self-promotion without any customer request intent
+  // If title/desc is a customer request with an explicit customer need verb
   const hasCustomerRequestIntent =
-    /طلب|مطلوب|أحتاج|احتاج|أبحث|ابحث|خصني|يوجد تسرب|عطل|تصليح|إصلاح|تركيب|تنظيف|صيانة|راني فالطريق|أومبان|en panne/i.test(
+    /(?:^|\s)(?:طلب|مطلوب|أحتاج|احتاج|نحتاج|أبحث|ابحث|نبحث|خصني|خاصني|يوجد\s*تسرب|عندي\s*عطل|عطل|تصليح|إصلاح|اصلاح|فاسد|فاسدة|مكسور|تقطر|تخسر|راني\s*ف?الطريق|أومبان|en\s*panne)(?:\s|$)/i.test(
       combined
     );
   const looksLikeCraftsmanSelfPromo =
-    /مرحبا بالجميع|في خدمتكم|لخدماتكم|خبرة في مجال|نقدم لكم خدمات|اتصلوا بي|جميع أنواع الحدادة|جميع أنواع الصباغة/i.test(
+    /مرحبا\s*بالجميع|في\s*خدمتكم|تحت\s*خدمتكم|لخدماتكم|خبرة\s*(?:\d+\s*(?:سنة|سنوات|عام|أعوام)|في\s*مجال)|سنوات\s*(?:من\s*)?الخبرة|باحترافية|إتقان|اتقان\s*في\s*العمل|نقدم\s*(?:لكم\s*)?خدمات|نقوم\s*ب|اتصلوا\s*بي|جميع\s*أنواع\s*(?:الحدادة|الصباغة|الدهان|النجارة|الكهرباء|البناء|الترصيص)|كافة\s*أشغال|بأسعار\s*(?:معقولة|تنافسية)|(?:انا|أنا)\s*(?:حر+ا?في|دهان|صباغ|بناء|بلومبي|سباك|كهربائي|نجار|حداد|مرصص)/i.test(
       combined
     );
   if (looksLikeCraftsmanSelfPromo && !hasCustomerRequestIntent) {
@@ -209,6 +274,8 @@ export function mapDemandeRowToRequestItem(row) {
     priority: row.priority !== undefined ? Boolean(row.priority) : meta.priority !== undefined ? Boolean(meta.priority) : true,
     createdAt: Number.isNaN(createdTs) ? Date.now() : createdTs,
     isCustomerOwn: row.is_customer_own !== undefined ? Boolean(row.is_customer_own) : Boolean(meta.isCustomerOwn),
+    photoUrl: typeof meta.photoUrl === 'string' && meta.photoUrl.trim() ? meta.photoUrl.trim() : '',
+    photoMediaUrl: typeof meta.photoMediaUrl === 'string' && meta.photoMediaUrl.trim() ? meta.photoMediaUrl.trim() : '',
     revealedByCraftsmanName: String(meta.revealedByCraftsmanName || '').trim(),
     agreedByCraftsmanName: String(meta.agreedByCraftsmanName || '').trim(),
     isAgreed: Boolean(meta.isAgreed || statusVal === 'in_progress' || statusVal === 'completed'),
@@ -218,7 +285,8 @@ export function mapDemandeRowToRequestItem(row) {
     cancellationReason: String(meta.cancellationReason || '').trim(),
     customerRatingStars: Number(meta.customerRatingStars || 0),
     customerRatingComment: String(meta.customerRatingComment || '').trim(),
-    customerRatedAt: Number(meta.customerRatedAt || 0)
+    customerRatedAt: Number(meta.customerRatedAt || 0),
+    dialogueMessages: Array.isArray(meta.dialogueMessages) ? meta.dialogueMessages : []
   };
   if (isCraftsmanAdInCustomerFeed(mapped)) {
     guardianDemandesById.delete(String(mapped.id));
@@ -237,6 +305,8 @@ export function mapRequestItemToDemandePayload(req) {
     priority: Boolean(req.priority),
     createdAt: resolvedCreatedAt,
     isCustomerOwn: Boolean(req.isCustomerOwn),
+    photoUrl: typeof req.photoUrl === 'string' && req.photoUrl.trim() ? req.photoUrl.trim() : '',
+    photoMediaUrl: typeof req.photoMediaUrl === 'string' && req.photoMediaUrl.trim() ? req.photoMediaUrl.trim() : '',
     revealedByCraftsmanName: req.revealedByCraftsmanName || '',
     agreedByCraftsmanName: req.agreedByCraftsmanName || '',
     isAgreed: Boolean(req.isAgreed),
@@ -246,7 +316,8 @@ export function mapRequestItemToDemandePayload(req) {
     cancellationReason: req.cancellationReason || '',
     customerRatingStars: req.customerRatingStars || 0,
     customerRatingComment: req.customerRatingComment || '',
-    customerRatedAt: req.customerRatedAt || 0
+    customerRatedAt: req.customerRatedAt || 0,
+    dialogueMessages: Array.isArray(req.dialogueMessages) ? req.dialogueMessages.slice(-60) : []
   };
 
   const titleStr = String(req.title || 'طلب خدمة').trim();
@@ -277,12 +348,15 @@ export function mapRequestItemToDemandePayload(req) {
 }
 
 export function normalizeDzCraftsmanPhone(raw) {
-  return String(raw || '')
+  let digits = String(raw || '')
     .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
     .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
     .replace(/\D/g, '')
-    .replace(/^(213|00213)/, '0')
-    .trim();
+    .replace(/^(?:00)?2130?/, '0');
+  if (/^[567]\d{8}$/.test(digits)) {
+    digits = `0${digits}`;
+  }
+  return digits.trim();
 }
 
 export function deduplicateCraftsmenByPhone(list) {
@@ -296,11 +370,16 @@ export function deduplicateCraftsmenByPhone(list) {
       if (seenPhones.has(normPhone)) {
         const existingIdx = seenPhones.get(normPhone);
         const prev = result[existingIdx];
+        const prevPhotos = Array.isArray(prev.workPhotos) ? prev.workPhotos.filter((p) => p && p.imageUrl) : [];
+        const cPhotos = Array.isArray(c.workPhotos) ? c.workPhotos.filter((p) => p && p.imageUrl) : [];
+        const mergedPhotos = cPhotos.length > 0 ? cPhotos.slice(0, 3) : prevPhotos.length > 0 ? prevPhotos.slice(0, 3) : undefined;
         result[existingIdx] = {
           ...prev,
           ...c,
           id: prev.id,
-          points: typeof prev.points === 'number' ? prev.points : c.points
+          points: typeof prev.points === 'number' ? prev.points : c.points,
+          ...(mergedPhotos ? { workPhotos: mergedPhotos } : {}),
+          portfolioUpdatedAt: Math.max(Number(prev.portfolioUpdatedAt || 0), Number(c.portfolioUpdatedAt || 0)) || undefined
         };
         continue;
       }
@@ -355,7 +434,11 @@ export function mapArtisanRowToCraftsmanUser(row) {
     baseAvg: typeof meta.baseAvg === 'number' ? meta.baseAvg : 4.9,
     baseCount: typeof meta.baseCount === 'number' ? meta.baseCount : 12,
     complaints: typeof meta.complaints === 'number' ? meta.complaints : 0,
-    revealedPhones: Array.isArray(meta.revealedPhones) ? meta.revealedPhones.map(String) : []
+    revealedPhones: Array.isArray(meta.revealedPhones) ? meta.revealedPhones.map(String) : [],
+    workPhotos: Array.isArray(meta.workPhotos)
+      ? meta.workPhotos.filter((p) => p && p.imageUrl).slice(0, 3)
+      : undefined,
+    portfolioUpdatedAt: typeof meta.portfolioUpdatedAt === 'number' ? meta.portfolioUpdatedAt : undefined
   };
   guardianArtisansById.set(String(mapped.id), mapped);
   guardianPointsById.set(String(mapped.id), mapped.points);
@@ -367,6 +450,13 @@ export function mapCraftsmanUserToArtisanPayload(craftsman, revealedPhonesList) 
     typeof craftsman.points === 'number' && !Number.isNaN(craftsman.points)
       ? Math.max(0, Math.floor(craftsman.points))
       : 50;
+
+  const existingStored = guardianArtisansById.get(String(craftsman.id || ''));
+  const resolvedWorkPhotos = Array.isArray(craftsman.workPhotos)
+    ? craftsman.workPhotos.filter((p) => p && p.imageUrl).slice(0, 3)
+    : Array.isArray(existingStored?.workPhotos)
+    ? existingStored.workPhotos.filter((p) => p && p.imageUrl).slice(0, 3)
+    : [];
 
   const meta = {
     appId: craftsman.id,
@@ -380,7 +470,11 @@ export function mapCraftsmanUserToArtisanPayload(craftsman, revealedPhonesList) 
       ? revealedPhonesList
       : Array.isArray(craftsman.revealedPhones)
       ? craftsman.revealedPhones
-      : []
+      : [],
+    ...(resolvedWorkPhotos.length > 0 ? { workPhotos: resolvedWorkPhotos } : {}),
+    ...(typeof craftsman.portfolioUpdatedAt === 'number' || typeof existingStored?.portfolioUpdatedAt === 'number'
+      ? { portfolioUpdatedAt: craftsman.portfolioUpdatedAt || existingStored?.portfolioUpdatedAt }
+      : {})
   };
 
   return {
@@ -471,6 +565,8 @@ export async function savePointsToSupabase(idOrCraftsman, pointsValue) {
 
     if (upErr) {
       pendingOutboundPoints.set(idStr, cleanPts);
+    } else {
+      pendingOutboundPoints.delete(idStr);
     }
   } catch {
     pendingOutboundPoints.set(idStr, cleanPts);
@@ -522,9 +618,13 @@ export async function saveDemandeToSupabase(req) {
       .upsert([payload], { onConflict: 'id' })
       .select();
 
-    if (!upErr && Array.isArray(upsertedRows) && upsertedRows.length > 0) {
-      const mapped = mapDemandeRowToRequestItem(upsertedRows[0]);
+    if (!upErr) {
+      const mapped =
+        Array.isArray(upsertedRows) && upsertedRows.length > 0
+          ? mapDemandeRowToRequestItem(upsertedRows[0]) || cleanReq
+          : cleanReq;
       pendingOutboundDemandes.delete(reqId);
+      persistPendingOutboundDemandes();
       broadcastRealtimeEvent('demande_updated', mapped);
       emitGuardianSyncToReact({ type: 'demande_updated', demande: mapped });
       return mapped;
@@ -548,6 +648,7 @@ export async function saveDemandeToSupabase(req) {
       if (!updErr && Array.isArray(updatedRows) && updatedRows.length > 0) {
         const mapped = mapDemandeRowToRequestItem(updatedRows[0]);
         pendingOutboundDemandes.delete(reqId);
+        persistPendingOutboundDemandes();
         broadcastRealtimeEvent('demande_updated', mapped);
         emitGuardianSyncToReact({ type: 'demande_updated', demande: mapped });
         return mapped;
@@ -563,14 +664,17 @@ export async function saveDemandeToSupabase(req) {
     if (!insErr && Array.isArray(insertedRows) && insertedRows.length > 0) {
       const mapped = mapDemandeRowToRequestItem(insertedRows[0]);
       pendingOutboundDemandes.delete(reqId);
+      persistPendingOutboundDemandes();
       broadcastRealtimeEvent('demande_inserted', mapped);
       emitGuardianSyncToReact({ type: 'demande_inserted', demande: mapped });
       return mapped;
     }
 
     pendingOutboundDemandes.set(reqId, cleanReq);
+    persistPendingOutboundDemandes();
   } catch {
     pendingOutboundDemandes.set(reqId, cleanReq);
+    persistPendingOutboundDemandes();
   }
   return null;
 }
@@ -619,6 +723,8 @@ export async function fetchArtisansFromSupabase() {
   }
 }
 
+const inFlightArtisanSaves = new Map();
+
 // Upsert by id / phone (if exists -> update, if not -> insert. Never duplicate!)
 export async function saveArtisanToSupabase(craftsman, revealedPhonesList) {
   if (!craftsman) return null;
@@ -627,78 +733,108 @@ export async function saveArtisanToSupabase(craftsman, revealedPhonesList) {
   if (['cp1', 'cp2', 'cp3', 'cp4', 'cp5', 'cp6'].includes(crId) || normPhone === '0551234567') {
     return null;
   }
-  guardianArtisansById.set(crId, { ...craftsman, id: crId });
-  const payload = mapCraftsmanUserToArtisanPayload(craftsman, revealedPhonesList);
+  const dedupeKey = normPhone.length >= 8 ? normPhone : crId;
+  if (inFlightArtisanSaves.has(dedupeKey)) {
+    return inFlightArtisanSaves.get(dedupeKey);
+  }
 
-  // Sync points table by id as well
-  savePointsToSupabase(crId, payload.price).catch(() => {});
+  const runSave = (async () => {
+    const existingStored = guardianArtisansById.get(crId);
+    const preservedWorkPhotos =
+      Array.isArray(craftsman.workPhotos)
+        ? craftsman.workPhotos
+        : Array.isArray(existingStored?.workPhotos)
+        ? existingStored.workPhotos
+        : undefined;
+    const cleanCraftsman = {
+      ...(normPhone.length >= 9 ? { ...craftsman, phone: normPhone } : craftsman),
+      ...(preservedWorkPhotos !== undefined ? { workPhotos: preservedWorkPhotos } : {}),
+      ...(typeof craftsman.portfolioUpdatedAt === 'number' || typeof existingStored?.portfolioUpdatedAt === 'number'
+        ? { portfolioUpdatedAt: craftsman.portfolioUpdatedAt || existingStored?.portfolioUpdatedAt }
+        : {})
+    };
+    guardianArtisansById.set(crId, { ...cleanCraftsman, id: crId });
+    const payload = mapCraftsmanUserToArtisanPayload(cleanCraftsman, revealedPhonesList);
 
-  try {
-    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(crId);
-    if (isUuid) {
-      const { data: byIdRows, error: byIdErr } = await supabase
+    // Sync points table by id as well
+    savePointsToSupabase(crId, payload.price).catch(() => {});
+
+    try {
+      const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(crId);
+      if (isUuid) {
+        const { data: byIdRows, error: byIdErr } = await supabase
+          .from('artisans')
+          .select('id')
+          .eq('id', crId)
+          .limit(1);
+
+        if (!byIdErr && Array.isArray(byIdRows) && byIdRows.length > 0 && byIdRows[0]?.id != null) {
+          const { data, error } = await supabase
+            .from('artisans')
+            .update(payload)
+            .eq('id', byIdRows[0].id)
+            .select();
+          if (!error && Array.isArray(data) && data.length > 0) {
+            const mapped = mapArtisanRowToCraftsmanUser(data[0]);
+            pendingOutboundArtisans.delete(crId);
+            broadcastRealtimeEvent('artisan_updated', mapped);
+            emitGuardianSyncToReact({ type: 'artisan_updated', artisan: mapped });
+            return mapped;
+          }
+        }
+      }
+
+      // Check by phone (safe .in() filter avoids unquoted PostgREST .or() syntax errors)
+      const phoneCandidates = Array.from(
+        new Set([String(craftsman.phone || '').trim(), payload.phone, normPhone].filter(Boolean))
+      );
+      const { data: existingByPhone } = await supabase
         .from('artisans')
-        .select('id')
-        .eq('id', crId)
+        .select('id, full_name, phone, wilaya, commune, metier, description, price, is_active')
+        .in('phone', phoneCandidates)
         .limit(1);
 
-      if (!byIdErr && Array.isArray(byIdRows) && byIdRows.length > 0 && byIdRows[0]?.id != null) {
-        const { data, error } = await supabase
+      if (Array.isArray(existingByPhone) && existingByPhone.length > 0 && existingByPhone[0]?.id != null) {
+        const { data: updatedRows, error: updErr } = await supabase
           .from('artisans')
           .update(payload)
-          .eq('id', byIdRows[0].id)
+          .eq('id', existingByPhone[0].id)
           .select();
-        if (!error && Array.isArray(data) && data.length > 0) {
-          const mapped = mapArtisanRowToCraftsmanUser(data[0]);
+        if (!updErr && Array.isArray(updatedRows) && updatedRows.length > 0) {
+          const mapped = mapArtisanRowToCraftsmanUser(updatedRows[0]);
           pendingOutboundArtisans.delete(crId);
           broadcastRealtimeEvent('artisan_updated', mapped);
           emitGuardianSyncToReact({ type: 'artisan_updated', artisan: mapped });
           return mapped;
         }
       }
-    }
 
-    // Check by phone (both exact and normalized digits) so same craftsman keeps 1 single account
-    const cleanPhone = payload.phone;
-    const { data: existingByPhone } = await supabase
-      .from('artisans')
-      .select('id, full_name, phone, wilaya, commune, metier, description, price, is_active')
-      .or(`phone.eq.${cleanPhone},phone.eq.${normPhone}`)
-      .limit(1);
-
-    if (Array.isArray(existingByPhone) && existingByPhone.length > 0 && existingByPhone[0]?.id != null) {
-      const { data: updatedRows, error: updErr } = await supabase
+      const { data: insertedRows, error: insErr } = await supabase
         .from('artisans')
-        .update(payload)
-        .eq('id', existingByPhone[0].id)
+        .insert([payload])
         .select();
-      if (!updErr && Array.isArray(updatedRows) && updatedRows.length > 0) {
-        const mapped = mapArtisanRowToCraftsmanUser(updatedRows[0]);
+
+      if (!insErr && Array.isArray(insertedRows) && insertedRows.length > 0) {
+        const mapped = mapArtisanRowToCraftsmanUser(insertedRows[0]);
         pendingOutboundArtisans.delete(crId);
-        broadcastRealtimeEvent('artisan_updated', mapped);
-        emitGuardianSyncToReact({ type: 'artisan_updated', artisan: mapped });
+        broadcastRealtimeEvent('artisan_inserted', mapped);
+        emitGuardianSyncToReact({ type: 'artisan_inserted', artisan: mapped });
         return mapped;
       }
+
+      pendingOutboundArtisans.set(crId, { craftsman: cleanCraftsman, revealedPhonesList });
+    } catch {
+      pendingOutboundArtisans.set(crId, { craftsman: cleanCraftsman, revealedPhonesList });
     }
+    return null;
+  })();
 
-    const { data: insertedRows, error: insErr } = await supabase
-      .from('artisans')
-      .insert([payload])
-      .select();
-
-    if (!insErr && Array.isArray(insertedRows) && insertedRows.length > 0) {
-      const mapped = mapArtisanRowToCraftsmanUser(insertedRows[0]);
-      pendingOutboundArtisans.delete(crId);
-      broadcastRealtimeEvent('artisan_inserted', mapped);
-      emitGuardianSyncToReact({ type: 'artisan_inserted', artisan: mapped });
-      return mapped;
-    }
-
-    pendingOutboundArtisans.set(crId, { craftsman, revealedPhonesList });
-  } catch {
-    pendingOutboundArtisans.set(crId, { craftsman, revealedPhonesList });
+  inFlightArtisanSaves.set(dedupeKey, runSave);
+  try {
+    return await runSave;
+  } finally {
+    inFlightArtisanSaves.delete(dedupeKey);
   }
-  return null;
 }
 
 export async function syncCraftsmanPointsToSupabase(craftsman, nextPoints, revealedPhonesList) {
@@ -714,6 +850,7 @@ export async function syncCraftsmanPointsToSupabase(craftsman, nextPoints, revea
 
 let activeBroadcastChannel = null;
 let guardianBotStarted = false;
+const realtimeSubscribers = new Set();
 
 function broadcastRealtimeEvent(event, payload) {
   try {
@@ -729,8 +866,24 @@ function broadcastRealtimeEvent(event, payload) {
   }
 }
 
-export function subscribeToSupabaseRealtime(callbacks) {
+function ensureSharedSupabaseRealtimeChannel() {
+  if (
+    activeBroadcastChannel &&
+    activeBroadcastChannel.state !== 'closed' &&
+    activeBroadcastChannel.state !== 'errored'
+  ) {
+    return activeBroadcastChannel;
+  }
+
   try {
+    if (activeBroadcastChannel) {
+      try {
+        supabase.removeChannel(activeBroadcastChannel);
+      } catch {
+        // ignore
+      }
+    }
+
     const channel = supabase
       .channel('khadma-dz-realtime-all-phones')
       .on(
@@ -740,7 +893,7 @@ export function subscribeToSupabaseRealtime(callbacks) {
           const list = await fetchDemandesFromSupabase();
           if (list) {
             const sorted = sortRequestsNewestFirst(list);
-            callbacks?.onDemandesSnapshot?.(sorted);
+            realtimeSubscribers.forEach((cb) => cb?.onDemandesSnapshot?.(sorted));
             emitGuardianSyncToReact({ type: 'demandes_snapshot', demandes: sorted });
           }
         }
@@ -751,7 +904,7 @@ export function subscribeToSupabaseRealtime(callbacks) {
         async () => {
           const list = await fetchArtisansFromSupabase();
           if (list) {
-            callbacks?.onArtisansSnapshot?.(list);
+            realtimeSubscribers.forEach((cb) => cb?.onArtisansSnapshot?.(list));
             emitGuardianSyncToReact({ type: 'artisans_snapshot', artisans: list });
           }
         }
@@ -763,7 +916,7 @@ export function subscribeToSupabaseRealtime(callbacks) {
           await fetchPointsFromSupabase();
           const list = await fetchArtisansFromSupabase();
           if (list) {
-            callbacks?.onArtisansSnapshot?.(list);
+            realtimeSubscribers.forEach((cb) => cb?.onArtisansSnapshot?.(list));
           }
           emitGuardianSyncToReact({ type: 'points_snapshot' });
         }
@@ -771,28 +924,28 @@ export function subscribeToSupabaseRealtime(callbacks) {
       .on('broadcast', { event: 'demande_inserted' }, ({ payload }) => {
         if (payload && payload.id) {
           guardianDemandesById.set(String(payload.id), payload);
-          callbacks?.onSingleDemandeChange?.(payload);
+          realtimeSubscribers.forEach((cb) => cb?.onSingleDemandeChange?.(payload));
           emitGuardianSyncToReact({ type: 'demande_inserted', demande: payload });
         }
       })
       .on('broadcast', { event: 'demande_updated' }, ({ payload }) => {
         if (payload && payload.id) {
           guardianDemandesById.set(String(payload.id), payload);
-          callbacks?.onSingleDemandeChange?.(payload);
+          realtimeSubscribers.forEach((cb) => cb?.onSingleDemandeChange?.(payload));
           emitGuardianSyncToReact({ type: 'demande_updated', demande: payload });
         }
       })
       .on('broadcast', { event: 'artisan_inserted' }, ({ payload }) => {
         if (payload && payload.id) {
           guardianArtisansById.set(String(payload.id), payload);
-          callbacks?.onSingleArtisanChange?.(payload);
+          realtimeSubscribers.forEach((cb) => cb?.onSingleArtisanChange?.(payload));
           emitGuardianSyncToReact({ type: 'artisan_inserted', artisan: payload });
         }
       })
       .on('broadcast', { event: 'artisan_updated' }, ({ payload }) => {
         if (payload && payload.id) {
           guardianArtisansById.set(String(payload.id), payload);
-          callbacks?.onSingleArtisanChange?.(payload);
+          realtimeSubscribers.forEach((cb) => cb?.onSingleArtisanChange?.(payload));
           emitGuardianSyncToReact({ type: 'artisan_updated', artisan: payload });
         }
       })
@@ -805,20 +958,36 @@ export function subscribeToSupabaseRealtime(callbacks) {
           if (existingArt) {
             const updatedArt = { ...existingArt, points: pts };
             guardianArtisansById.set(idKey, updatedArt);
-            callbacks?.onSingleArtisanChange?.(updatedArt);
+            realtimeSubscribers.forEach((cb) => cb?.onSingleArtisanChange?.(updatedArt));
           }
           emitGuardianSyncToReact({ type: 'points_updated', id: idKey, points: pts });
         }
       })
-      .subscribe();
+      .subscribe((status) => {
+        if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+          if (activeBroadcastChannel === channel) {
+            activeBroadcastChannel = null;
+          }
+        }
+      });
 
     activeBroadcastChannel = channel;
+    return channel;
+  } catch {
+    return null;
+  }
+}
+
+export function subscribeToSupabaseRealtime(callbacks) {
+  try {
+    if (callbacks && typeof callbacks === 'object') {
+      realtimeSubscribers.add(callbacks);
+    }
+    ensureSharedSupabaseRealtimeChannel();
 
     return () => {
-      try {
-        supabase.removeChannel(channel);
-      } catch {
-        // ignore
+      if (callbacks && typeof callbacks === 'object') {
+        realtimeSubscribers.delete(callbacks);
       }
     };
   } catch {
@@ -896,32 +1065,33 @@ export async function runLiveSupabaseBotReply({
 export function startSync() {
   if (guardianBotStarted) return;
   guardianBotStarted = true;
+  hydratePendingOutboundDemandes();
 
-  const runBidirectionalGuardianCycle = async () => {
+  let isGuardianCycleRunning = false;
+  let lastGuardianCycleCompletedAt = 0;
+
+  const runBidirectionalGuardianCycle = async (forceNow = false) => {
+    const now = Date.now();
+    if (isGuardianCycleRunning) return;
+    if (!forceNow && now - lastGuardianCycleCompletedAt < 2200) return;
+
+    isGuardianCycleRunning = true;
     try {
       guardianCyclesCount += 1;
 
       // 0. تذكير البوت بعمله 24/24 وإعادة فتح قناة البث الفوري تلقائياً إذا انقطعت على أي هاتف
-      if (
-        !activeBroadcastChannel ||
-        activeBroadcastChannel.state === 'closed' ||
-        activeBroadcastChannel.state === 'errored'
-      ) {
-        subscribeToSupabaseRealtime({});
-      }
+      ensureSharedSupabaseRealtimeChannel();
 
       // 1. Outbound (ذهاب): Push any pending requests, artisans, or points to Supabase by id
-      for (const [reqId, reqItem] of Array.from(pendingOutboundDemandes.entries())) {
+      // (Only removed inside save*ToSupabase upon confirmed success — never dropped if offline)
+      for (const [, reqItem] of Array.from(pendingOutboundDemandes.entries())) {
         await saveDemandeToSupabase(reqItem);
-        pendingOutboundDemandes.delete(reqId);
       }
-      for (const [crId, entry] of Array.from(pendingOutboundArtisans.entries())) {
+      for (const [, entry] of Array.from(pendingOutboundArtisans.entries())) {
         await saveArtisanToSupabase(entry.craftsman, entry.revealedPhonesList);
-        pendingOutboundArtisans.delete(crId);
       }
       for (const [ptId, ptsVal] of Array.from(pendingOutboundPoints.entries())) {
         await savePointsToSupabase(ptId, ptsVal);
-        pendingOutboundPoints.delete(ptId);
       }
 
       // 2. Inbound (إياب): Pull latest demandes, artisans, and points from Supabase and push immediately to React
@@ -965,18 +1135,21 @@ export function startSync() {
       }
     } catch {
       // Guardian bot never stops or crashes
+    } finally {
+      lastGuardianCycleCompletedAt = Date.now();
+      isGuardianCycleRunning = false;
     }
   };
 
   // Run immediately on boot
-  runBidirectionalGuardianCycle();
+  runBidirectionalGuardianCycle(true);
 
   // Subscribe to real-time Postgres changes & broadcast events
   subscribeToSupabaseRealtime({});
 
   // Run 24/24 non-stop via un-throttled Web Worker + fallback setInterval + focus/visibility/online
   if (typeof window !== 'undefined') {
-    setInterval(runBidirectionalGuardianCycle, 4000);
+    setInterval(() => runBidirectionalGuardianCycle(false), 4000);
 
     try {
       if (typeof Worker !== 'undefined' && typeof Blob !== 'undefined' && typeof URL !== 'undefined') {
@@ -988,7 +1161,7 @@ export function startSync() {
         const blob = new Blob([workerCode], { type: 'application/javascript' });
         const worker = new Worker(URL.createObjectURL(blob));
         worker.onmessage = () => {
-          runBidirectionalGuardianCycle();
+          runBidirectionalGuardianCycle(false);
         };
         window.__KDZ_BOT_WORKER__ = worker;
       }
@@ -996,16 +1169,20 @@ export function startSync() {
       // fallback interval already active
     }
 
-    window.addEventListener('focus', runBidirectionalGuardianCycle);
-    window.addEventListener('online', runBidirectionalGuardianCycle);
+    window.addEventListener('focus', () => runBidirectionalGuardianCycle(true));
+    window.addEventListener('online', () => {
+      activeBroadcastChannel = null;
+      ensureSharedSupabaseRealtimeChannel();
+      runBidirectionalGuardianCycle(true);
+    });
     if (typeof document !== 'undefined') {
       document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'visible') {
-          runBidirectionalGuardianCycle();
+          runBidirectionalGuardianCycle(true);
         }
       });
     }
-    window.__KDZ_FORCE_BOT_30S_SYNC__ = runBidirectionalGuardianCycle;
+    window.__KDZ_FORCE_BOT_30S_SYNC__ = () => runBidirectionalGuardianCycle(true);
     window.__KDZ_SUPABASE_GUARDIAN_ACTIVE__ = true;
   }
 }

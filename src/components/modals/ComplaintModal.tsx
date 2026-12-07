@@ -19,13 +19,15 @@ export const ComplaintModal: React.FC<ComplaintModalProps> = ({
 }) => {
   const [craftsmanName, setCraftsmanName] = useState<string>('');
   const [complaintText, setComplaintText] = useState<string>('');
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   if (!isOpen || !request) return null;
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    setErrorMsg(null);
     if (!complaintText.trim()) {
-      alert('يرجى تفصيل سبب الشكوى.');
+      setErrorMsg('يرجى تفصيل سبب الشكوى.');
       return;
     }
 
@@ -39,7 +41,9 @@ export const ComplaintModal: React.FC<ComplaintModalProps> = ({
     };
 
     onSubmitComplaint(complaint);
-    alert('تم تسجيل الشكوى بنجاح، وستقوم إدارة خدّام DZ بمراجعتها والاتصال بالحرفي.');
+    setComplaintText('');
+    setCraftsmanName('');
+    setErrorMsg(null);
     onClose();
   };
 
@@ -114,9 +118,15 @@ export const ComplaintModal: React.FC<ComplaintModalProps> = ({
             />
           </div>
 
+          {errorMsg && (
+            <div className="p-2.5 rounded-xl bg-red-500/10 border border-red-500/40 text-red-600 dark:text-red-400 text-xs font-black">
+              {errorMsg}
+            </div>
+          )}
+
           <button
             type="submit"
-            className="w-full h-11 rounded-xl bg-red-600 hover:bg-red-700 text-white font-black text-xs shadow-md transition"
+            className="w-full h-11 rounded-xl bg-red-600 hover:bg-red-700 text-white font-black text-xs shadow-md transition cursor-pointer"
           >
             إرسال الشكوى للإدارة
           </button>

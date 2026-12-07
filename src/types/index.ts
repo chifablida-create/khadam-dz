@@ -1,3 +1,23 @@
+export interface RequestDialogueMessage {
+  id: string;
+  sender: 'customer' | 'craftsman' | 'admin' | 'bot';
+  senderName: string;
+  text: string;
+  ts: number;
+}
+
+export interface CraftsmanWorkPhoto {
+  id: string;
+  slotIndex: 1 | 2 | 3;
+  imageUrl: string;
+  mediaUrl?: string;
+  caption: string;
+  createdAt: number;
+  updatedAt: number;
+  ownerCraftsmanId: string;
+  ownerPhone?: string;
+}
+
 export interface RequestItem {
   id: string;
   craft: string;
@@ -9,6 +29,8 @@ export interface RequestItem {
   priority?: boolean;
   status?: 'open' | 'in_progress' | 'completed';
   isCustomerOwn?: boolean;
+  photoUrl?: string;
+  photoMediaUrl?: string;
   revealedByCraftsmanName?: string;
   agreedByCraftsmanName?: string;
   isAgreed?: boolean;
@@ -19,6 +41,7 @@ export interface RequestItem {
   customerRatingStars?: number;
   customerRatingComment?: string;
   customerRatedAt?: number;
+  dialogueMessages?: RequestDialogueMessage[];
 }
 
 export interface CraftsmanUser {
@@ -36,6 +59,8 @@ export interface CraftsmanUser {
   isVip?: boolean;
   status?: 'active' | 'suspended';
   points?: number;
+  workPhotos?: CraftsmanWorkPhoto[];
+  portfolioUpdatedAt?: number;
 }
 
 export interface RatingItem {

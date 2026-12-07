@@ -75,21 +75,6 @@ export const AdminChatModal: React.FC<AdminChatModalProps> = ({
           </div>
 
           <div className="flex items-center gap-1.5">
-            {onOpenAdminDashboard && (
-              <button
-                type="button"
-                onClick={() => {
-                  onClose();
-                  onOpenAdminDashboard();
-                }}
-                className="text-[10px] font-black px-2 py-1 rounded-xl bg-amber-500 hover:bg-amber-600 text-black flex items-center gap-1 shadow-xs transition cursor-pointer"
-                title="فتح لوحة تحكم الإدارة"
-              >
-                <ShieldCheck className="w-3.5 h-3.5" />
-                <span>لوحة الإدارة</span>
-              </button>
-            )}
-
             {onOpenUploadReceipt && (
               <button
                 type="button"

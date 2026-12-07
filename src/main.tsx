@@ -6,6 +6,38 @@ import './index.css';
 
 startSync();
 
+if (typeof window !== 'undefined') {
+  try {
+    if ('caches' in window) {
+      caches.keys().then((keys) => {
+        for (const k of keys) {
+          caches.delete(k).catch(() => {});
+        }
+      }).catch(() => {});
+    }
+    if ('serviceWorker' in navigator) {
+      const hadController = Boolean(navigator.serviceWorker.controller);
+      navigator.serviceWorker.getRegistrations().then(async (regs) => {
+        let unregisteredAny = false;
+        for (const reg of regs) {
+          try {
+            const ok = await reg.unregister();
+            if (ok) unregisteredAny = true;
+          } catch {
+            // ignore
+          }
+        }
+        if ((hadController || unregisteredAny) && !sessionStorage.getItem('kdz_sw_purged_v12')) {
+          sessionStorage.setItem('kdz_sw_purged_v12', '1');
+          window.location.reload();
+        }
+      }).catch(() => {});
+    }
+  } catch {
+    // ignore cache cleanup errors
+  }
+}
+
 class RootErrorBoundary extends React.Component<
   { children: React.ReactNode },
   { hasError: boolean; errorMsg: string }
