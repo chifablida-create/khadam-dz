@@ -1,27 +1,36 @@
 {
-  "name": "Khadam DZ - خدام دزاد",
-  "short_name": "Khadam DZ",
-  "start_url": "./",
-  "scope": "./",
+  "id": "/",
+  "name": "خدّام ديزاد - Khadam DZ",
+  "short_name": "خدّام DZ",
+  "start_url": "/",
+  "scope": "/",
   "display": "standalone",
-  "background_color": "#000000",
-  "theme_color": "#00c853",
-  "description": "تطبيق خدام دزاد - خدمات منزلية في الجزائر",
+  "orientation": "portrait",
+  "background_color": "#080a12",
+  "theme_color": "#16a34a",
+  "description": "المنصة الجزائرية الأولى لربط الحرفيين وأصحاب المهن مع الزبائن عبر 58 ولاية",
+  "categories": [
+    "business",
+    "lifestyle",
+    "utilities"
+  ],
+  "lang": "ar",
+  "dir": "rtl",
   "icons": [
     {
-      "src": "./pwa-192x192.png?v=20261206",
+      "src": "/pwa-192x192.png?v=20261207",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "./pwa-512x512.png?v=20261206",
+      "src": "/pwa-512x512.png?v=20261207",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "./pwa-maskable-512x512.png?v=20261206",
+      "src": "/pwa-maskable-512x512.png?v=20261207",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"

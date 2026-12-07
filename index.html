@@ -61,11 +61,11 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800;900&display=swap" rel="stylesheet" />
-    <link rel="manifest" href="./manifest.json?v=20261206" />
-    <link rel="icon" type="image/png" sizes="192x192" href="./pwa-192x192.png?v=20261206" />
-    <link rel="icon" type="image/png" sizes="512x512" href="./icon-512x512.png?v=20261206" />
-    <link rel="shortcut icon" href="./favicon.png?v=20261206" />
-    <link rel="apple-touch-icon" href="./apple-touch-icon.png?v=20261206" />
+    <link rel="manifest" href="/manifest.json?v=20261207" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/pwa-192x192.png?v=20261207" />
+    <link rel="icon" type="image/png" sizes="512x512" href="/icon-512x512.png?v=20261207" />
+    <link rel="shortcut icon" href="/favicon.png?v=20261207" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=20261207" />
     <meta name="theme-color" content="#16a34a" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -1795,7 +1795,7 @@
       <div id="kdz-boot-loader" dir="rtl" style="min-height:100vh;background:#f3f4f6;color:#111827;font-family:'Tajawal',sans-serif;padding-bottom:84px;">
         <header style="position:sticky;top:0;z-index:40;background:#ffffff;border-bottom:1px solid #e5e7eb;padding:10px 14px;display:flex;align-items:center;justify-content:space-between;box-shadow:0 1px 4px rgba(0,0,0,0.04);">
           <div style="display:flex;align-items:center;gap:8px;">
-            <img src="./icon-512x512.png?v=20261206" alt="خدّام ديزاد" style="width:40px;height:40px;border-radius:12px;object-fit:contain;display:block;flex-shrink:0;" />
+            <img src="/icon-512x512.png?v=20261207" alt="خدّام ديزاد" style="width:40px;height:40px;border-radius:12px;object-fit:contain;display:block;flex-shrink:0;" />
             <div>
               <div style="font-size:15px;font-weight:900;color:#111827;display:flex;align-items:center;gap:5px;">
                 <span>خدّام</span>
@@ -1867,18 +1867,18 @@
 
         if ('caches' in window) {
           caches.keys().then(function(ks) {
-            ks.forEach(function(k) { caches.delete(k).catch(function(){}); });
+            ks.forEach(function(k) {
+              if (String(k).indexOf('khadam-dz-pwa-v13') === -1) {
+                caches.delete(k).catch(function(){});
+              }
+            });
           }).catch(function() {});
         }
         if ('serviceWorker' in navigator) {
           var isPreviewHost = window.location.hostname.indexOf('.run.app') !== -1 || window.location.hostname === 'localhost';
-          if (isPreviewHost) {
-            navigator.serviceWorker.getRegistrations().then(function(rs) {
-              rs.forEach(function(r) { try { r.unregister().catch(function(){}); } catch (e) {} });
-            }).catch(function() {});
-          } else {
+          if (!isPreviewHost) {
             window.addEventListener('load', function() {
-              navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).then(function(reg) {
+              navigator.serviceWorker.register('/sw.js?v=20261207', { scope: '/', updateViaCache: 'none' }).then(function(reg) {
                 try {
                   if (reg && typeof reg.update === 'function') {
                     var up = reg.update();

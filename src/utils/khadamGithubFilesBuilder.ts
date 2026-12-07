@@ -678,11 +678,11 @@ export function buildKhadamCleanIndexHtml(_liveServerUrl?: string): string {
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800;900&display=swap" rel="stylesheet" />
-    <link rel="manifest" href="./manifest.json?v=20261206" />
-    <link rel="icon" type="image/png" sizes="192x192" href="./pwa-192x192.png?v=20261206" />
-    <link rel="icon" type="image/png" sizes="512x512" href="./icon-512x512.png?v=20261206" />
-    <link rel="shortcut icon" href="./favicon.png?v=20261206" />
-    <link rel="apple-touch-icon" href="./apple-touch-icon.png?v=20261206" />
+    <link rel="manifest" href="/manifest.json?v=20261207" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/pwa-192x192.png?v=20261207" />
+    <link rel="icon" type="image/png" sizes="512x512" href="/icon-512x512.png?v=20261207" />
+    <link rel="shortcut icon" href="/favicon.png?v=20261207" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=20261207" />
     <meta name="theme-color" content="#16a34a" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -2412,7 +2412,7 @@ export function buildKhadamCleanIndexHtml(_liveServerUrl?: string): string {
       <div id="kdz-boot-loader" dir="rtl" style="min-height:100vh;background:#f3f4f6;color:#111827;font-family:'Tajawal',sans-serif;padding-bottom:84px;">
         <header style="position:sticky;top:0;z-index:40;background:#ffffff;border-bottom:1px solid #e5e7eb;padding:10px 14px;display:flex;align-items:center;justify-content:space-between;box-shadow:0 1px 4px rgba(0,0,0,0.04);">
           <div style="display:flex;align-items:center;gap:8px;">
-            <img src="./icon-512x512.png?v=20261206" alt="خدّام ديزاد" style="width:40px;height:40px;border-radius:12px;object-fit:contain;display:block;flex-shrink:0;" />
+            <img src="/icon-512x512.png?v=20261207" alt="خدّام ديزاد" style="width:40px;height:40px;border-radius:12px;object-fit:contain;display:block;flex-shrink:0;" />
             <div>
               <div style="font-size:15px;font-weight:900;color:#111827;display:flex;align-items:center;gap:5px;">
                 <span>خدّام</span>
@@ -2484,18 +2484,18 @@ export function buildKhadamCleanIndexHtml(_liveServerUrl?: string): string {
 
         if ('caches' in window) {
           caches.keys().then(function(ks) {
-            ks.forEach(function(k) { caches.delete(k).catch(function(){}); });
+            ks.forEach(function(k) {
+              if (String(k).indexOf('khadam-dz-pwa-v13') === -1) {
+                caches.delete(k).catch(function(){});
+              }
+            });
           }).catch(function() {});
         }
         if ('serviceWorker' in navigator) {
           var isPreviewHost = window.location.hostname.indexOf('.run.app') !== -1 || window.location.hostname === 'localhost';
-          if (isPreviewHost) {
-            navigator.serviceWorker.getRegistrations().then(function(rs) {
-              rs.forEach(function(r) { try { r.unregister().catch(function(){}); } catch (e) {} });
-            }).catch(function() {});
-          } else {
+          if (!isPreviewHost) {
             window.addEventListener('load', function() {
-              navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).then(function(reg) {
+              navigator.serviceWorker.register('/sw.js?v=20261207', { scope: '/', updateViaCache: 'none' }).then(function(reg) {
                 try {
                   if (reg && typeof reg.update === 'function') {
                     var up = reg.update();
@@ -2549,6 +2549,36 @@ export function buildKhadamCleanVercelJson(): string {
       regions: ['cdg1'],
       headers: [
         {
+          source: '/manifest.json',
+          headers: [
+            {
+              key: 'Content-Type',
+              value: 'application/manifest+json; charset=utf-8'
+            },
+            {
+              key: 'Cache-Control',
+              value: 'no-store, max-age=0'
+            }
+          ]
+        },
+        {
+          source: '/sw.js',
+          headers: [
+            {
+              key: 'Content-Type',
+              value: 'application/javascript; charset=utf-8'
+            },
+            {
+              key: 'Cache-Control',
+              value: 'no-store, max-age=0'
+            },
+            {
+              key: 'Service-Worker-Allowed',
+              value: '/'
+            }
+          ]
+        },
+        {
           source: '/.well-known/assetlinks.json',
           headers: [
             {
@@ -2569,7 +2599,7 @@ export function buildKhadamCleanVercelJson(): string {
         },
         {
           source:
-            '/((?!\\.well-known/|sitemap\\.xml|robots\\.txt|googlea428081754d85133\\.html|manifest\\.json|sw\\.js|baridimob-open\\.html|icon\\.svg|favicon\\.png|pwa-192x192\\.png|pwa-512x512\\.png|apple-touch-icon\\.png|assets/).*)',
+            '/((?!\\.well-known/|sitemap\\.xml|robots\\.txt|googlea428081754d85133\\.html|manifest\\.json|sw\\.js|baridimob-open\\.html|icon\\.svg|favicon\\.png|icon-512x512\\.png|pwa-192x192\\.png|pwa-512x512\\.png|pwa-maskable-512x512\\.png|apple-touch-icon\\.png|phone-screenshot-1-1080x1920\\.png|phone-screenshot-2-1080x1920\\.png|assets/).*)',
           destination: '/index.html'
         }
       ]
@@ -2925,29 +2955,34 @@ export function buildKhadamBaridiMobOpenHtml(): string {
 export function buildKhadamCleanManifestJson(): string {
   return JSON.stringify(
     {
-      name: 'Khadam DZ - خدام دزاد',
-      short_name: 'Khadam DZ',
-      start_url: './',
-      scope: './',
+      id: '/',
+      name: 'خدّام ديزاد - Khadam DZ',
+      short_name: 'خدّام DZ',
+      start_url: '/',
+      scope: '/',
       display: 'standalone',
-      background_color: '#000000',
-      theme_color: '#00c853',
-      description: 'تطبيق خدام دزاد - خدمات منزلية في الجزائر',
+      orientation: 'portrait',
+      background_color: '#080a12',
+      theme_color: '#16a34a',
+      description: 'المنصة الجزائرية الأولى لربط الحرفيين وأصحاب المهن مع الزبائن عبر 58 ولاية',
+      categories: ['business', 'lifestyle', 'utilities'],
+      lang: 'ar',
+      dir: 'rtl',
       icons: [
         {
-          src: './pwa-192x192.png?v=20261206',
+          src: '/pwa-192x192.png?v=20261207',
           sizes: '192x192',
           type: 'image/png',
           purpose: 'any'
         },
         {
-          src: './pwa-512x512.png?v=20261206',
+          src: '/pwa-512x512.png?v=20261207',
           sizes: '512x512',
           type: 'image/png',
           purpose: 'any'
         },
         {
-          src: './pwa-maskable-512x512.png?v=20261206',
+          src: '/pwa-maskable-512x512.png?v=20261207',
           sizes: '512x512',
           type: 'image/png',
           purpose: 'maskable'
@@ -2961,15 +2996,27 @@ export function buildKhadamCleanManifestJson(): string {
 
 export function buildKhadamCleanServiceWorkerJs(): string {
   return [
-    "self.addEventListener('install', e => { self.skipWaiting(); });",
-    "self.addEventListener('activate', e => {",
+    "const CACHE_NAME = 'khadam-dz-pwa-v13';",
+    "const PRECACHE_ASSETS = ['/manifest.json?v=20261207', '/pwa-192x192.png?v=20261207', '/pwa-512x512.png?v=20261207', '/pwa-maskable-512x512.png?v=20261207', '/icon-512x512.png?v=20261207', '/favicon.png?v=20261207', '/apple-touch-icon.png?v=20261207'];",
+    "self.addEventListener('install', (e) => { self.skipWaiting(); e.waitUntil(caches.open(CACHE_NAME).then((c) => Promise.allSettled(PRECACHE_ASSETS.map((u) => c.add(u)))).catch(() => {})); });",
+    "self.addEventListener('activate', (e) => {",
     "  e.waitUntil(",
-    "    caches.keys().then(keys => Promise.all(keys.map(k => caches.delete(k)))).then(() => clients.claim())",
+    "    caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))).then(() => self.clients.claim())",
     "  );",
     "});",
-    "self.addEventListener('fetch', e => {",
+    "self.addEventListener('fetch', (e) => {",
     "  if (e.request.method !== 'GET') return;",
-    "  e.respondWith(fetch(e.request).catch(() => caches.match(e.request)));",
+    "  const u = new URL(e.request.url);",
+    "  if (u.origin !== self.location.origin || u.pathname.startsWith('/api/')) return;",
+    "  e.respondWith(",
+    "    fetch(e.request).then((res) => {",
+    "      if (res && res.status === 200 && res.type === 'basic') {",
+    "        const clone = res.clone();",
+    "        caches.open(CACHE_NAME).then((c) => c.put(e.request, clone)).catch(() => {});",
+    "      }",
+    "      return res;",
+    "    }).catch(() => caches.match(e.request).then((c) => c || (e.request.mode === 'navigate' ? caches.match('/') : undefined)))",
+    "  );",
     "});"
   ].join('\n');
 }
@@ -3034,7 +3081,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           className="flex items-center gap-1.5 shrink-0 select-none cursor-pointer"
         >
           <img
-            src="./icon-512x512.png?v=20261206"
+            src="/icon-512x512.png?v=20261207"
             alt="خدّام ديزاد"
             className="w-9 h-9 rounded-xl object-contain shrink-0 shadow-sm"
           />
@@ -5003,33 +5050,33 @@ export const AppPromoBanner: React.FC<AppPromoBannerProps> = ({
       githubEditUrl: 'https://github.com/chifablida-create/khadam-dz/edit/main/manifest.json',
       content: JSON.stringify(
         {
-          id: 'dz.khadam.platform.v3',
+          id: '/',
           name: 'خدّام ديزاد — Khadam DZ',
-          short_name: 'خدّام ديزاد',
+          short_name: 'خدّام DZ',
           description: 'المنصة الجزائرية الأولى لربط الزبائن بأمهر الحرفيين والمهنيين عبر 58 ولاية.',
-          start_url: './',
-          scope: './',
+          start_url: '/',
+          scope: '/',
           display: 'standalone',
-          background_color: '#064e3b',
-          theme_color: '#10b981',
-          orientation: 'portrait-primary',
+          background_color: '#080a12',
+          theme_color: '#16a34a',
+          orientation: 'portrait',
           dir: 'rtl',
           lang: 'ar-DZ',
           icons: [
             {
-              src: './pwa-192x192.png?v=20261206',
+              src: '/pwa-192x192.png?v=20261207',
               sizes: '192x192',
               type: 'image/png',
               purpose: 'any'
             },
             {
-              src: './pwa-512x512.png?v=20261206',
+              src: '/pwa-512x512.png?v=20261207',
               sizes: '512x512',
               type: 'image/png',
               purpose: 'any'
             },
             {
-              src: './pwa-maskable-512x512.png?v=20261206',
+              src: '/pwa-maskable-512x512.png?v=20261207',
               sizes: '512x512',
               type: 'image/png',
               purpose: 'maskable'

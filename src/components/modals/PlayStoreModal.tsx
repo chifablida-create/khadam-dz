@@ -96,8 +96,8 @@ npx @bubblewrap/cli build`;
       navigationColor: '#080a12',
       backgroundColor: '#080a12',
       startUrl: '/',
-      iconUrl: `${currentOrigin}/pwa-512x512.png?v=20261206`,
-      maskableIconUrl: `${currentOrigin}/pwa-maskable-512x512.png?v=20261206`,
+      iconUrl: `${currentOrigin}/pwa-512x512.png?v=20261207`,
+      maskableIconUrl: `${currentOrigin}/pwa-maskable-512x512.png?v=20261207`,
       appVersionName: '1.0.0',
       appVersionCode: 1,
       shortcuts: [],
@@ -543,7 +543,7 @@ npx @bubblewrap/cli build`;
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2">
                         <img
-                          src="/assets/aistudio/icon-512x512_95ee7b58.png"
+                          src="/icon-512x512.png?v=20261207"
                           alt="App Icon PNG"
                           referrerPolicy="no-referrer"
                           className="w-11 h-11 rounded-xl border border-amber-400 shrink-0 object-contain"

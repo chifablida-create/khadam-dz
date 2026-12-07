@@ -85,13 +85,13 @@ export const PushNotificationToast: React.FC<PushNotificationToastProps> = ({
               </div>
             ) : (
               <img
-                src="/assets/aistudio/icon-512x512_95ee7b58.png"
+                src="/icon-512x512.png?v=20261207"
                 alt="خدّام ديزاد"
                 onError={(e) => {
                   const img = e.currentTarget as HTMLImageElement;
                   if (!img.dataset.fallbackApplied) {
                     img.dataset.fallbackApplied = '1';
-                    img.src = './icon-512x512.png?v=20261206';
+                    img.src = '/assets/aistudio/icon-512x512_95ee7b58.png';
                   }
                 }}
                 className="w-5 h-5 rounded-md object-contain shrink-0 shadow-xs"

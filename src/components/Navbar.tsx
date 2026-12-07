@@ -77,13 +77,13 @@ export const Navbar: React.FC<NavbarProps> = ({
           className="flex items-center gap-1.5 min-w-0 select-none cursor-pointer"
         >
           <img
-            src="/assets/aistudio/icon-512x512_95ee7b58.png"
+            src="/icon-512x512.png?v=20261207"
             alt="خدّام ديزاد"
             onError={(e) => {
               const img = e.currentTarget as HTMLImageElement;
               if (!img.dataset.fallbackApplied) {
                 img.dataset.fallbackApplied = '1';
-                img.src = './icon-512x512.png?v=20261206';
+                img.src = '/assets/aistudio/icon-512x512_95ee7b58.png';
               }
             }}
             className="w-9 h-9 rounded-xl object-contain shrink-0 shadow-sm"

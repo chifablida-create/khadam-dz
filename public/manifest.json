@@ -1,10 +1,10 @@
 {
-  "id": "./?v=6",
+  "id": "/",
   "name": "خدّام ديزاد - Khadam DZ",
   "short_name": "خدّام DZ",
   "description": "المنصة الجزائرية الأولى لربط الحرفيين وأصحاب المهن مع الزبائن عبر 58 ولاية",
-  "start_url": "./",
-  "scope": "./",
+  "start_url": "/",
+  "scope": "/",
   "display": "standalone",
   "orientation": "portrait",
   "background_color": "#080a12",
@@ -14,19 +14,19 @@
   "dir": "rtl",
   "icons": [
     {
-      "src": "./pwa-192x192.png?v=20261206",
+      "src": "/pwa-192x192.png?v=20261207",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "./pwa-512x512.png?v=20261206",
+      "src": "/pwa-512x512.png?v=20261207",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "./pwa-maskable-512x512.png?v=20261206",
+      "src": "/pwa-maskable-512x512.png?v=20261207",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"
@@ -34,13 +34,13 @@
   ],
   "screenshots": [
     {
-      "src": "./phone-screenshot-1-1080x1920.png",
+      "src": "/phone-screenshot-1-1080x1920.png",
       "sizes": "1080x1920",
       "type": "image/png",
       "form_factor": "narrow"
     },
     {
-      "src": "./phone-screenshot-2-1080x1920.png",
+      "src": "/phone-screenshot-2-1080x1920.png",
       "sizes": "1080x1920",
       "type": "image/png",
       "form_factor": "narrow"
