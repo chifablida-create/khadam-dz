@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
-import { Phone, MessageSquare, CheckCircle2, Clock, Star, AlertTriangle, MapPin, Plus, Calendar, Download, Award, Send, ShieldAlert, Camera, ZoomIn, X } from 'lucide-react';
-import { RequestItem, RatingItem } from '../types';
+import { Phone, MessageSquare, CheckCircle2, Clock, Star, AlertTriangle, MapPin, Plus, Calendar, Download, Award, Send, ShieldAlert, Camera, ZoomIn, X, Lock } from 'lucide-react';
+import { DialogueChannel, RequestItem, RatingItem } from '../types';
 import { getCraftIcon, formatRelativeTime } from '../data/constants';
-import { parseDialogueMessages } from '../utils/dialogueHelper';
+import { getMessageChannel, parseDialogueMessages } from '../utils/dialogueHelper';
 import { resolveSafeImageSrc } from '../utils/imageCompressor';
 import {
   resolveAgreementScheduledTimestamp,
@@ -28,7 +28,8 @@ interface OrdersViewProps {
     req: RequestItem,
     sender: 'customer' | 'craftsman' | 'admin' | 'bot',
     senderName: string,
-    text: string
+    text: string,
+    channel?: DialogueChannel
   ) => void;
   onSelectRequest?: (req: RequestItem) => void;
   isDark: boolean;
@@ -52,7 +53,9 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
 }) => {
   const [filterStatus, setFilterStatus] = useState<'all' | 'open' | 'completed'>('all');
   const [openDialogueOrderId, setOpenDialogueOrderId] = useState<string | null>(null);
+  const [openPrivateOrderId, setOpenPrivateOrderId] = useState<string | null>(null);
   const [orderReplyDrafts, setOrderReplyDrafts] = useState<Record<string, string>>({});
+  const [privateReplyDrafts, setPrivateReplyDrafts] = useState<Record<string, string>>({});
   const [lightboxItem, setLightboxItem] = useState<{ src: string; caption?: string } | null>(null);
 
   const userOrders = userMode === 'craftsman'
@@ -423,145 +426,305 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                   </div>
                 )}
 
-                {/* Direct Dialogue & Admin Intervention Block */}
+                {/* Private 1-on-1 Admin Chat & Shared Customer–Craftsman Dialogue */}
                 {(() => {
-                  const msgs = parseDialogueMessages(order.dialogueMessages);
-                  const hasAdminMsg = msgs.some((m) => m.sender === 'admin');
-                  const isDlgOpen = openDialogueOrderId === order.id || hasAdminMsg;
+                  const allMsgs = parseDialogueMessages(order.dialogueMessages);
+                  const privateChannel: DialogueChannel =
+                    userMode === 'customer' ? 'admin_customer' : 'admin_craftsman';
+                  const privateMsgs = allMsgs.filter(
+                    (m) => getMessageChannel(m) === privateChannel
+                  );
+                  const msgs = allMsgs.filter((m) => getMessageChannel(m) === 'shared');
+                  const hasAdminSharedMsg = msgs.some((m) => m.sender === 'admin');
+                  const isDlgOpen = openDialogueOrderId === order.id || hasAdminSharedMsg;
+                  const isPrivateOpen =
+                    openPrivateOrderId === order.id || privateMsgs.length > 0;
+
                   return (
-                    <div
-                      className={`p-2.5 rounded-xl border space-y-2 ${
-                        hasAdminMsg
-                          ? isDark
-                            ? 'bg-amber-950/30 border-amber-500/60'
-                            : 'bg-amber-50/70 border-amber-400'
-                          : isDark
-                          ? 'bg-gray-900/70 border-gray-800'
-                          : 'bg-slate-50 border-slate-200'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setOpenDialogueOrderId((prev) =>
-                              prev === order.id ? null : order.id
-                            )
-                          }
-                          className="text-[11px] font-black flex items-center gap-1.5 cursor-pointer"
+                    <div className="space-y-2">
+                      {/* Isolated Private 1-on-1 Chat with Admin Only */}
+                      {(privateMsgs.length > 0 || Boolean(onSendDialogueMessage)) && (
+                        <div
+                          className={`p-2.5 rounded-xl border space-y-2 ${
+                            userMode === 'customer'
+                              ? isDark
+                                ? 'bg-emerald-950/30 border-emerald-500/45'
+                                : 'bg-emerald-50/75 border-emerald-300'
+                              : isDark
+                              ? 'bg-sky-950/30 border-sky-500/45'
+                              : 'bg-sky-50/75 border-sky-300'
+                          }`}
                         >
-                          <MessageSquare className="w-3.5 h-3.5 text-sky-500" />
-                          <span>
-                            💬 الحوار والتواصل ({msgs.length})
-                            {hasAdminMsg ? ' • 🛡️ تدخل من الإدارة' : ''}
-                          </span>
-                        </button>
-                        {onSelectRequest && (
-                          <button
-                            type="button"
-                            onClick={() => onSelectRequest(order)}
-                            className="text-[10px] font-black text-sky-600 dark:text-sky-400 hover:underline cursor-pointer"
-                          >
-                            عرض التفاصيل
-                          </button>
-                        )}
-                      </div>
-
-                      {isDlgOpen && (
-                        <div className="space-y-2">
-                          {msgs.length > 0 && (
-                            <div className="space-y-1 max-h-36 overflow-y-auto">
-                              {msgs.map((m) => (
-                                <div
-                                  key={m.id}
-                                  className={`px-2.5 py-1.5 rounded-lg text-[11px] border ${
-                                    m.sender === 'admin'
-                                      ? isDark
-                                        ? 'bg-amber-950/70 border-amber-500 text-amber-100 font-bold'
-                                        : 'bg-amber-100 border-amber-500 text-amber-950 font-bold'
-                                      : m.sender === 'bot'
-                                      ? isDark
-                                        ? 'bg-gray-800 border-gray-700 text-gray-300'
-                                        : 'bg-white border-gray-200 text-gray-700'
-                                      : m.sender === 'customer'
-                                      ? isDark
-                                        ? 'bg-emerald-950/50 border-emerald-700/60 text-white'
-                                        : 'bg-emerald-50 border-emerald-200 text-black'
-                                      : isDark
-                                      ? 'bg-sky-950/50 border-sky-700/60 text-white'
-                                      : 'bg-white border-sky-200 text-black'
-                                  }`}
-                                >
-                                  <span className="font-black">
-                                    {m.sender === 'admin' ? (
-                                      <span className="inline-flex items-center gap-1">
-                                        <ShieldAlert className="w-3 h-3 inline text-amber-500" />
-                                        تدخل الإدارة:
-                                      </span>
-                                    ) : m.sender === 'customer' ? (
-                                      '👤 الزبون: '
-                                    ) : m.sender === 'bot' ? (
-                                      '🤖 '
-                                    ) : (
-                                      `👷 ${m.senderName}: `
-                                    )}
-                                  </span>{' '}
-                                  <span>{m.text}</span>
-                                </div>
-                              ))}
-                            </div>
-                          )}
-
-                          {onSendDialogueMessage && (
-                            <form
-                              onSubmit={(e) => {
-                                e.preventDefault();
-                                const draft = (orderReplyDrafts[order.id] || '').trim();
-                                if (!draft) return;
-                                const role =
-                                  userMode === 'customer' ? 'customer' : 'craftsman';
-                                const senderLabel =
-                                  role === 'customer'
-                                    ? 'الزبون'
-                                    : craftsmanName ||
-                                      activeCraftsmanName ||
-                                      `حرفي ${order.craft}`;
-                                onSendDialogueMessage(order, role, senderLabel, draft);
-                                setOrderReplyDrafts((prev) => ({ ...prev, [order.id]: '' }));
-                              }}
-                              className="flex items-center gap-1.5"
+                          <div className="flex items-center justify-between gap-2">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setOpenPrivateOrderId((prev) =>
+                                  prev === order.id ? null : order.id
+                                )
+                              }
+                              className="text-[11px] font-black flex items-center gap-1.5 cursor-pointer"
                             >
-                              <input
-                                type="text"
-                                value={orderReplyDrafts[order.id] || ''}
-                                onChange={(e) =>
-                                  setOrderReplyDrafts((prev) => ({
-                                    ...prev,
-                                    [order.id]: e.target.value
-                                  }))
-                                }
-                                placeholder={
+                              <Lock
+                                className={`w-3.5 h-3.5 ${
                                   userMode === 'customer'
-                                    ? 'اكتب رسالة للحرفي أو للإدارة...'
-                                    : 'اكتب رسالة للزبون...'
-                                }
-                                className={`flex-1 h-8 px-2.5 rounded-lg border text-xs font-bold outline-none ${
-                                  isDark
-                                    ? 'bg-gray-800 border-gray-700 text-white'
-                                    : 'bg-white border-gray-300 text-black'
+                                    ? 'text-emerald-600 dark:text-emerald-400'
+                                    : 'text-sky-600 dark:text-sky-400'
                                 }`}
                               />
-                              <button
-                                type="submit"
-                                className="h-8 px-2.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-black inline-flex items-center gap-1 cursor-pointer shrink-0"
-                              >
-                                <Send className="w-3 h-3 rtl:rotate-180" />
-                                <span>إرسال</span>
-                              </button>
-                            </form>
+                              <span>
+                                محادثة فردية مع الإدارة ({privateMsgs.length})
+                              </span>
+                            </button>
+                            <span className="text-[10px] font-bold opacity-75">
+                              {userMode === 'customer'
+                                ? 'لك وحدك · لا يراها الحرفي'
+                                : 'لك وحدك · لا يراها الزبون'}
+                            </span>
+                          </div>
+
+                          {isPrivateOpen && (
+                            <div className="space-y-2">
+                              {privateMsgs.length > 0 && (
+                                <div className="space-y-1 max-h-36 overflow-y-auto">
+                                  {privateMsgs.map((m) => {
+                                    const isAdminSide =
+                                      m.sender === 'admin' || m.sender === 'bot';
+                                    return (
+                                      <div
+                                        key={m.id}
+                                        className={`px-2.5 py-1.5 rounded-lg text-[11px] border ${
+                                          isAdminSide
+                                            ? isDark
+                                              ? 'bg-amber-950/65 border-amber-500/70 text-amber-100 font-bold'
+                                              : 'bg-amber-100 border-amber-400 text-amber-950 font-bold'
+                                            : isDark
+                                            ? 'bg-slate-900 border-slate-700 text-white'
+                                            : 'bg-white border-slate-300 text-black'
+                                        }`}
+                                      >
+                                        <span className="font-black">
+                                          {isAdminSide
+                                            ? `🛡️ ${m.senderName}: `
+                                            : userMode === 'customer'
+                                            ? '👤 أنت: '
+                                            : `👷 أنت (${m.senderName}): `}
+                                        </span>
+                                        <span>{m.text}</span>
+                                      </div>
+                                    );
+                                  })}
+                                </div>
+                              )}
+
+                              {onSendDialogueMessage && (
+                                <form
+                                  onSubmit={(e) => {
+                                    e.preventDefault();
+                                    const draft = (
+                                      privateReplyDrafts[order.id] || ''
+                                    ).trim();
+                                    if (!draft) return;
+                                    const role =
+                                      userMode === 'customer' ? 'customer' : 'craftsman';
+                                    const senderLabel =
+                                      role === 'customer'
+                                        ? 'الزبون'
+                                        : craftsmanName ||
+                                          activeCraftsmanName ||
+                                          `حرفي ${order.craft}`;
+                                    onSendDialogueMessage(
+                                      order,
+                                      role,
+                                      senderLabel,
+                                      draft,
+                                      privateChannel
+                                    );
+                                    setPrivateReplyDrafts((prev) => ({
+                                      ...prev,
+                                      [order.id]: ''
+                                    }));
+                                  }}
+                                  className="flex items-center gap-1.5"
+                                >
+                                  <input
+                                    type="text"
+                                    value={privateReplyDrafts[order.id] || ''}
+                                    onChange={(e) =>
+                                      setPrivateReplyDrafts((prev) => ({
+                                        ...prev,
+                                        [order.id]: e.target.value
+                                      }))
+                                    }
+                                    placeholder="رد خاص للإدارة وحدها..."
+                                    className={`flex-1 h-8 px-2.5 rounded-lg border text-xs font-bold outline-none ${
+                                      isDark
+                                        ? 'bg-gray-800 border-gray-700 text-white'
+                                        : 'bg-white border-gray-300 text-black'
+                                    }`}
+                                  />
+                                  <button
+                                    type="submit"
+                                    className={`h-8 px-2.5 rounded-lg text-white text-xs font-black inline-flex items-center gap-1 cursor-pointer shrink-0 ${
+                                      userMode === 'customer'
+                                        ? 'bg-emerald-600 hover:bg-emerald-700'
+                                        : 'bg-sky-600 hover:bg-sky-700'
+                                    }`}
+                                  >
+                                    <Send className="w-3 h-3 rtl:rotate-180" />
+                                    <span>إرسال</span>
+                                  </button>
+                                </form>
+                              )}
+                            </div>
                           )}
                         </div>
                       )}
+
+                      {/* Shared Customer–Craftsman Dialogue */}
+                      <div
+                        className={`p-2.5 rounded-xl border space-y-2 ${
+                          hasAdminSharedMsg
+                            ? isDark
+                              ? 'bg-amber-950/30 border-amber-500/60'
+                              : 'bg-amber-50/70 border-amber-400'
+                            : isDark
+                            ? 'bg-gray-900/70 border-gray-800'
+                            : 'bg-slate-50 border-slate-200'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setOpenDialogueOrderId((prev) =>
+                                prev === order.id ? null : order.id
+                              )
+                            }
+                            className="text-[11px] font-black flex items-center gap-1.5 cursor-pointer"
+                          >
+                            <MessageSquare className="w-3.5 h-3.5 text-sky-500" />
+                            <span>
+                              💬 الحوار المشترك ({msgs.length})
+                              {hasAdminSharedMsg ? ' • 🛡️ تدخل من الإدارة' : ''}
+                            </span>
+                          </button>
+                          {onSelectRequest && (
+                            <button
+                              type="button"
+                              onClick={() => onSelectRequest(order)}
+                              className="text-[10px] font-black text-sky-600 dark:text-sky-400 hover:underline cursor-pointer"
+                            >
+                              عرض التفاصيل
+                            </button>
+                          )}
+                        </div>
+
+                        {isDlgOpen && (
+                          <div className="space-y-2">
+                            {msgs.length > 0 && (
+                              <div className="space-y-1 max-h-36 overflow-y-auto">
+                                {msgs.map((m) => (
+                                  <div
+                                    key={m.id}
+                                    className={`px-2.5 py-1.5 rounded-lg text-[11px] border ${
+                                      m.sender === 'admin'
+                                        ? isDark
+                                          ? 'bg-amber-950/70 border-amber-500 text-amber-100 font-bold'
+                                          : 'bg-amber-100 border-amber-500 text-amber-950 font-bold'
+                                        : m.sender === 'bot'
+                                        ? isDark
+                                          ? 'bg-gray-800 border-gray-700 text-gray-300'
+                                          : 'bg-white border-gray-200 text-gray-700'
+                                        : m.sender === 'customer'
+                                        ? isDark
+                                          ? 'bg-emerald-950/50 border-emerald-700/60 text-white'
+                                          : 'bg-emerald-50 border-emerald-200 text-black'
+                                        : isDark
+                                        ? 'bg-sky-950/50 border-sky-700/60 text-white'
+                                        : 'bg-white border-sky-200 text-black'
+                                    }`}
+                                  >
+                                    <span className="font-black">
+                                      {m.sender === 'admin' ? (
+                                        <span className="inline-flex items-center gap-1">
+                                          <ShieldAlert className="w-3 h-3 inline text-amber-500" />
+                                          تدخل الإدارة:
+                                        </span>
+                                      ) : m.sender === 'customer' ? (
+                                        '👤 الزبون: '
+                                      ) : m.sender === 'bot' ? (
+                                        '🤖 '
+                                      ) : (
+                                        `👷 ${m.senderName}: `
+                                      )}
+                                    </span>{' '}
+                                    <span>{m.text}</span>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+
+                            {onSendDialogueMessage && (
+                              <form
+                                onSubmit={(e) => {
+                                  e.preventDefault();
+                                  const draft = (orderReplyDrafts[order.id] || '').trim();
+                                  if (!draft) return;
+                                  const role =
+                                    userMode === 'customer' ? 'customer' : 'craftsman';
+                                  const senderLabel =
+                                    role === 'customer'
+                                      ? 'الزبون'
+                                      : craftsmanName ||
+                                        activeCraftsmanName ||
+                                        `حرفي ${order.craft}`;
+                                  onSendDialogueMessage(
+                                    order,
+                                    role,
+                                    senderLabel,
+                                    draft,
+                                    'shared'
+                                  );
+                                  setOrderReplyDrafts((prev) => ({
+                                    ...prev,
+                                    [order.id]: ''
+                                  }));
+                                }}
+                                className="flex items-center gap-1.5"
+                              >
+                                <input
+                                  type="text"
+                                  value={orderReplyDrafts[order.id] || ''}
+                                  onChange={(e) =>
+                                    setOrderReplyDrafts((prev) => ({
+                                      ...prev,
+                                      [order.id]: e.target.value
+                                    }))
+                                  }
+                                  placeholder={
+                                    userMode === 'customer'
+                                      ? 'اكتب رسالة للحرفي أو للإدارة...'
+                                      : 'اكتب رسالتك للزبون...'
+                                  }
+                                  className={`flex-1 h-8 px-2.5 rounded-lg border text-xs font-bold outline-none ${
+                                    isDark
+                                      ? 'bg-gray-800 border-gray-700 text-white'
+                                      : 'bg-white border-gray-300 text-black'
+                                  }`}
+                                />
+                                <button
+                                  type="submit"
+                                  className="h-8 px-2.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-black inline-flex items-center gap-1 cursor-pointer shrink-0"
+                                >
+                                  <Send className="w-3 h-3 rtl:rotate-180" />
+                                  <span>إرسال</span>
+                                </button>
+                              </form>
+                            )}
+                          </div>
+                        )}
+                      </div>
                     </div>
                   );
                 })()}

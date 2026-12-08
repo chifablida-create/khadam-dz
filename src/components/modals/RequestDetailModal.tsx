@@ -1,8 +1,8 @@
 import React from 'react';
-import { X, MapPin, Clock, Flame, Phone, MessageSquare, Unlock, Check, Sparkles, Calendar, BellRing, Download, Star, CheckCircle2, Award, Send, ShieldAlert, Camera, ZoomIn } from 'lucide-react';
-import { RequestItem, RatingItem } from '../../types';
+import { X, MapPin, Clock, Flame, Phone, MessageSquare, Unlock, Check, Sparkles, Calendar, BellRing, Download, Star, CheckCircle2, Award, Send, ShieldAlert, Camera, ZoomIn, Lock } from 'lucide-react';
+import { DialogueChannel, RequestItem, RatingItem } from '../../types';
 import { getCraftIcon, formatRelativeTime } from '../../data/constants';
-import { parseDialogueMessages } from '../../utils/dialogueHelper';
+import { getMessageChannel, parseDialogueMessages } from '../../utils/dialogueHelper';
 import { resolveSafeImageSrc } from '../../utils/imageCompressor';
 import {
   timestampToDatetimeLocalValue,
@@ -36,7 +36,8 @@ interface RequestDetailModalProps {
     request: RequestItem,
     sender: 'customer' | 'craftsman' | 'admin' | 'bot',
     senderName: string,
-    text: string
+    text: string,
+    channel?: DialogueChannel
   ) => void;
   onTriggerAppointmentReminderNow?: (request: RequestItem) => void;
   existingRating?: RatingItem | null;
@@ -70,6 +71,7 @@ export const RequestDetailModal: React.FC<RequestDetailModalProps> = ({
   const [cancelError, setCancelError] = React.useState('');
   const [calendarSavedBanner, setCalendarSavedBanner] = React.useState(false);
   const [dialogueInput, setDialogueInput] = React.useState('');
+  const [privateDialogueInput, setPrivateDialogueInput] = React.useState('');
   const [lightboxSrc, setLightboxSrc] = React.useState<string | null>(null);
 
   React.useEffect(() => {
@@ -84,6 +86,8 @@ export const RequestDetailModal: React.FC<RequestDetailModalProps> = ({
       setCancellationReasonInput(request.cancellationReason || '');
       setCancelError('');
       setCalendarSavedBanner(false);
+      setDialogueInput('');
+      setPrivateDialogueInput('');
     }
   }, [request]);
 
@@ -356,9 +360,24 @@ export const RequestDetailModal: React.FC<RequestDetailModalProps> = ({
             );
           })()}
 
-          {/* Direct Customer–Craftsman Dialogue & Admin Intervention Visibility */}
+          {/* Direct Customer–Craftsman Dialogue & Private 1-on-1 Admin Chats */}
           {(() => {
-            const dialogueList = parseDialogueMessages(request.dialogueMessages);
+            const allMessages = parseDialogueMessages(request.dialogueMessages);
+            const dialogueList = allMessages.filter((m) => getMessageChannel(m) === 'shared');
+            const privateChannel: DialogueChannel =
+              userMode === 'customer' ? 'admin_customer' : 'admin_craftsman';
+            const canAccessPrivateChannel =
+              userMode === 'customer'
+                ? Boolean(request.isCustomerOwn)
+                : Boolean(
+                    isRegisteredCraftsman &&
+                      (isRevealed ||
+                        Boolean(request.revealedByCraftsmanName) ||
+                        Boolean(request.agreedByCraftsmanName))
+                  );
+            const privateMessages = canAccessPrivateChannel
+              ? allMessages.filter((m) => getMessageChannel(m) === privateChannel)
+              : [];
             const canParticipateInDialogue = Boolean(
               onSendDialogueMessage &&
                 (userMode === 'customer' ||
@@ -369,136 +388,272 @@ export const RequestDetailModal: React.FC<RequestDetailModalProps> = ({
                       Boolean(request.agreedByCraftsmanName))))
             );
 
-            if (dialogueList.length === 0 && !canParticipateInDialogue) return null;
+            if (
+              dialogueList.length === 0 &&
+              privateMessages.length === 0 &&
+              !canParticipateInDialogue
+            ) {
+              return null;
+            }
 
             return (
-              <div
-                className={`p-3.5 rounded-2xl border space-y-2.5 ${
-                  isDark
-                    ? 'bg-[#101524] border-sky-500/35 text-white'
-                    : 'bg-sky-50/50 border-sky-300 text-black'
-                }`}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <div className="text-xs font-black flex items-center gap-1.5">
-                    <MessageSquare className="w-4 h-4 text-sky-500" />
-                    <span>💬 الحوار بين الزبون والحرفي (بإشراف الإدارة)</span>
-                  </div>
-                  <span className="text-[10px] font-black opacity-75">
-                    {dialogueList.length} رسالة
-                  </span>
-                </div>
+              <div className="space-y-3">
+                {/* Private 1-on-1 Conversation with Admin Only */}
+                {(privateMessages.length > 0 ||
+                  (canAccessPrivateChannel && Boolean(onSendDialogueMessage))) && (
+                  <div
+                    className={`p-3.5 rounded-2xl border space-y-2.5 ${
+                      userMode === 'customer'
+                        ? isDark
+                          ? 'bg-emerald-950/35 border-emerald-500/45 text-white'
+                          : 'bg-emerald-50/70 border-emerald-300 text-black'
+                        : isDark
+                        ? 'bg-sky-950/35 border-sky-500/45 text-white'
+                        : 'bg-sky-50/70 border-sky-300 text-black'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <div className="text-xs font-black flex items-center gap-1.5">
+                        <Lock
+                          className={`w-3.5 h-3.5 ${
+                            userMode === 'customer' ? 'text-emerald-500' : 'text-sky-500'
+                          }`}
+                        />
+                        <span>
+                          {userMode === 'customer'
+                            ? 'محادثة فردية خاصة مع الإدارة (لك وحدك)'
+                            : 'محادثة فردية خاصة مع الإدارة (لك وحدك)'}
+                        </span>
+                      </div>
+                      <span className="text-[10px] font-bold opacity-80">
+                        {userMode === 'customer'
+                          ? 'لا يراها الحرفي'
+                          : 'لا يراها الزبون'}
+                      </span>
+                    </div>
 
-                {dialogueList.length > 0 && (
-                  <div className="space-y-1.5 max-h-48 overflow-y-auto pr-0.5">
-                    {dialogueList.map((m) => {
-                      const timeStr = new Date(m.ts).toLocaleTimeString('fr-FR', {
-                        hour: '2-digit',
-                        minute: '2-digit'
-                      });
-                      if (m.sender === 'admin') {
-                        return (
-                          <div
-                            key={m.id}
-                            className={`p-2.5 rounded-xl border-2 text-xs space-y-0.5 ${
-                              isDark
-                                ? 'bg-amber-950/60 border-amber-500 text-amber-100'
-                                : 'bg-amber-50 border-amber-500 text-amber-950'
-                            }`}
-                          >
-                            <div className="flex items-center justify-between text-[10px] font-black">
-                              <span className="inline-flex items-center gap-1 text-amber-600 dark:text-amber-400">
-                                <ShieldAlert className="w-3.5 h-3.5" />
-                                <span>تدخل الإدارة ({m.senderName})</span>
-                              </span>
-                              <span className="opacity-70">{timeStr}</span>
+                    {privateMessages.length > 0 && (
+                      <div className="space-y-1.5 max-h-44 overflow-y-auto pr-0.5">
+                        {privateMessages.map((m) => {
+                          const timeStr = new Date(m.ts).toLocaleTimeString('fr-FR', {
+                            hour: '2-digit',
+                            minute: '2-digit'
+                          });
+                          const isAdminSide = m.sender === 'admin' || m.sender === 'bot';
+                          return (
+                            <div
+                              key={m.id}
+                              className={`p-2.5 rounded-xl border text-xs space-y-0.5 ${
+                                isAdminSide
+                                  ? isDark
+                                    ? 'bg-amber-950/55 border-amber-500/60 text-amber-100'
+                                    : 'bg-amber-50 border-amber-400 text-amber-950'
+                                  : isDark
+                                  ? 'bg-slate-900/90 border-slate-700 text-white'
+                                  : 'bg-white border-slate-300 text-black'
+                              }`}
+                            >
+                              <div className="flex items-center justify-between text-[10px] font-black">
+                                <span>
+                                  {isAdminSide
+                                    ? `🛡️ ${m.senderName}`
+                                    : userMode === 'customer'
+                                    ? '👤 أنت (الزبون)'
+                                    : `👷 أنت (${m.senderName})`}
+                                </span>
+                                <span className="font-mono tabular-nums opacity-70">{timeStr}</span>
+                              </div>
+                              <p className="font-bold leading-relaxed">{m.text}</p>
                             </div>
-                            <p className="font-bold leading-relaxed">{m.text}</p>
-                          </div>
-                        );
-                      }
-                      if (m.sender === 'bot') {
-                        return (
-                          <div
-                            key={m.id}
-                            className={`px-2.5 py-1.5 rounded-xl border text-[11px] font-bold text-center ${
-                              isDark
-                                ? 'bg-gray-900 border-gray-800 text-gray-300'
-                                : 'bg-white border-gray-200 text-gray-700'
-                            }`}
-                          >
-                            🤖 {m.text} • <span className="opacity-70">{timeStr}</span>
-                          </div>
-                        );
-                      }
-                      const isCust = m.sender === 'customer';
-                      return (
-                        <div
-                          key={m.id}
-                          className={`p-2 rounded-xl border text-xs space-y-0.5 ${
-                            isCust
-                              ? isDark
-                                ? 'bg-emerald-950/40 border-emerald-700/60 text-white'
-                                : 'bg-emerald-50 border-emerald-200 text-black'
-                              : isDark
-                              ? 'bg-sky-950/40 border-sky-700/60 text-white'
-                              : 'bg-white border-sky-200 text-black'
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {canAccessPrivateChannel && onSendDialogueMessage && (
+                      <form
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          const clean = privateDialogueInput.trim();
+                          if (!clean) return;
+                          const senderRole =
+                            userMode === 'customer' ? 'customer' : 'craftsman';
+                          const senderLabel =
+                            senderRole === 'customer'
+                              ? 'الزبون'
+                              : craftsmanName ||
+                                request.agreedByCraftsmanName ||
+                                request.revealedByCraftsmanName ||
+                                `حرفي ${request.craft}`;
+                          onSendDialogueMessage(
+                            request,
+                            senderRole,
+                            senderLabel,
+                            clean,
+                            privateChannel
+                          );
+                          setPrivateDialogueInput('');
+                        }}
+                        className="flex items-center gap-1.5 pt-0.5"
+                      >
+                        <input
+                          type="text"
+                          value={privateDialogueInput}
+                          onChange={(e) => setPrivateDialogueInput(e.target.value)}
+                          placeholder="اكتب ردك الخاص للإدارة وحدها هنا..."
+                          className={`flex-1 h-9 px-3 rounded-xl border text-xs font-bold outline-none ${
+                            isDark
+                              ? 'bg-gray-900 border-gray-700 text-white placeholder-gray-400'
+                              : 'bg-white border-gray-300 text-black placeholder-gray-500'
+                          }`}
+                        />
+                        <button
+                          type="submit"
+                          className={`h-9 px-3 rounded-xl text-white text-xs font-black inline-flex items-center gap-1 cursor-pointer shrink-0 ${
+                            userMode === 'customer'
+                              ? 'bg-emerald-600 hover:bg-emerald-700'
+                              : 'bg-sky-600 hover:bg-sky-700'
                           }`}
                         >
-                          <div className="flex items-center justify-between text-[10px] font-black">
-                            <span>{isCust ? '👤 الزبون' : `👷 ${m.senderName}`}</span>
-                            <span className="opacity-70">{timeStr}</span>
-                          </div>
-                          <p className="font-bold leading-relaxed">{m.text}</p>
-                        </div>
-                      );
-                    })}
+                          <Send className="w-3.5 h-3.5 rtl:rotate-180" />
+                          <span>إرسال للإدارة</span>
+                        </button>
+                      </form>
+                    )}
                   </div>
                 )}
 
-                {canParticipateInDialogue && onSendDialogueMessage && (
-                  <form
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      const clean = dialogueInput.trim();
-                      if (!clean) return;
-                      const senderRole =
-                        userMode === 'customer' ? 'customer' : 'craftsman';
-                      const senderLabel =
-                        senderRole === 'customer'
-                          ? 'الزبون'
-                          : craftsmanName ||
-                            request.agreedByCraftsmanName ||
-                            request.revealedByCraftsmanName ||
-                            `حرفي ${request.craft}`;
-                      onSendDialogueMessage(request, senderRole, senderLabel, clean);
-                      setDialogueInput('');
-                    }}
-                    className="flex items-center gap-1.5 pt-1"
+                {/* Shared 3-way Customer–Craftsman Dialogue */}
+                {(dialogueList.length > 0 || canParticipateInDialogue) && (
+                  <div
+                    className={`p-3.5 rounded-2xl border space-y-2.5 ${
+                      isDark
+                        ? 'bg-[#101524] border-sky-500/35 text-white'
+                        : 'bg-sky-50/50 border-sky-300 text-black'
+                    }`}
                   >
-                    <input
-                      type="text"
-                      value={dialogueInput}
-                      onChange={(e) => setDialogueInput(e.target.value)}
-                      placeholder={
-                        userMode === 'customer'
-                          ? 'اكتب ردك للحرفي أو للإدارة هنا...'
-                          : 'اكتب رسالتك للزبون هنا...'
-                      }
-                      className={`flex-1 h-9 px-3 rounded-xl border text-xs font-bold outline-none ${
-                        isDark
-                          ? 'bg-gray-900 border-gray-700 text-white placeholder-gray-400'
-                          : 'bg-white border-gray-300 text-black placeholder-gray-500'
-                      }`}
-                    />
-                    <button
-                      type="submit"
-                      className="h-9 px-3 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-black inline-flex items-center gap-1 cursor-pointer shrink-0"
-                    >
-                      <Send className="w-3.5 h-3.5 rtl:rotate-180" />
-                      <span>إرسال</span>
-                    </button>
-                  </form>
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="text-xs font-black flex items-center gap-1.5">
+                        <MessageSquare className="w-4 h-4 text-sky-500" />
+                        <span>💬 الحوار بين الزبون والحرفي (بإشراف الإدارة)</span>
+                      </div>
+                      <span className="text-[10px] font-black font-mono tabular-nums opacity-75">
+                        {dialogueList.length} رسالة
+                      </span>
+                    </div>
+
+                    {dialogueList.length > 0 && (
+                      <div className="space-y-1.5 max-h-48 overflow-y-auto pr-0.5">
+                        {dialogueList.map((m) => {
+                          const timeStr = new Date(m.ts).toLocaleTimeString('fr-FR', {
+                            hour: '2-digit',
+                            minute: '2-digit'
+                          });
+                          if (m.sender === 'admin') {
+                            return (
+                              <div
+                                key={m.id}
+                                className={`p-2.5 rounded-xl border text-xs space-y-0.5 ${
+                                  isDark
+                                    ? 'bg-amber-950/60 border-amber-500 text-amber-100'
+                                    : 'bg-amber-50 border-amber-500 text-amber-950'
+                                }`}
+                              >
+                                <div className="flex items-center justify-between text-[10px] font-black">
+                                  <span className="inline-flex items-center gap-1 text-amber-600 dark:text-amber-400">
+                                    <ShieldAlert className="w-3.5 h-3.5" />
+                                    <span>تدخل الإدارة ({m.senderName})</span>
+                                  </span>
+                                  <span className="font-mono tabular-nums opacity-70">{timeStr}</span>
+                                </div>
+                                <p className="font-bold leading-relaxed">{m.text}</p>
+                              </div>
+                            );
+                          }
+                          if (m.sender === 'bot') {
+                            return (
+                              <div
+                                key={m.id}
+                                className={`px-2.5 py-1.5 rounded-xl border text-[11px] font-bold text-center ${
+                                  isDark
+                                    ? 'bg-gray-900 border-gray-800 text-gray-300'
+                                    : 'bg-white border-gray-200 text-gray-700'
+                                }`}
+                              >
+                                🤖 {m.text} • <span className="font-mono tabular-nums opacity-70">{timeStr}</span>
+                              </div>
+                            );
+                          }
+                          const isCust = m.sender === 'customer';
+                          return (
+                            <div
+                              key={m.id}
+                              className={`p-2 rounded-xl border text-xs space-y-0.5 ${
+                                isCust
+                                  ? isDark
+                                    ? 'bg-emerald-950/40 border-emerald-700/60 text-white'
+                                    : 'bg-emerald-50 border-emerald-200 text-black'
+                                  : isDark
+                                  ? 'bg-sky-950/40 border-sky-700/60 text-white'
+                                  : 'bg-white border-sky-200 text-black'
+                              }`}
+                            >
+                              <div className="flex items-center justify-between text-[10px] font-black">
+                                <span>{isCust ? '👤 الزبون' : `👷 ${m.senderName}`}</span>
+                                <span className="font-mono tabular-nums opacity-70">{timeStr}</span>
+                              </div>
+                              <p className="font-bold leading-relaxed">{m.text}</p>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {canParticipateInDialogue && onSendDialogueMessage && (
+                      <form
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          const clean = dialogueInput.trim();
+                          if (!clean) return;
+                          const senderRole =
+                            userMode === 'customer' ? 'customer' : 'craftsman';
+                          const senderLabel =
+                            senderRole === 'customer'
+                              ? 'الزبون'
+                              : craftsmanName ||
+                                request.agreedByCraftsmanName ||
+                                request.revealedByCraftsmanName ||
+                                `حرفي ${request.craft}`;
+                          onSendDialogueMessage(request, senderRole, senderLabel, clean, 'shared');
+                          setDialogueInput('');
+                        }}
+                        className="flex items-center gap-1.5 pt-1"
+                      >
+                        <input
+                          type="text"
+                          value={dialogueInput}
+                          onChange={(e) => setDialogueInput(e.target.value)}
+                          placeholder={
+                            userMode === 'customer'
+                              ? 'اكتب ردك للحرفي أو للإدارة هنا...'
+                              : 'اكتب رسالتك للزبون هنا...'
+                          }
+                          className={`flex-1 h-9 px-3 rounded-xl border text-xs font-bold outline-none ${
+                            isDark
+                              ? 'bg-gray-900 border-gray-700 text-white placeholder-gray-400'
+                              : 'bg-white border-gray-300 text-black placeholder-gray-500'
+                          }`}
+                        />
+                        <button
+                          type="submit"
+                          className="h-9 px-3 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-black inline-flex items-center gap-1 cursor-pointer shrink-0"
+                        >
+                          <Send className="w-3.5 h-3.5 rtl:rotate-180" />
+                          <span>إرسال</span>
+                        </button>
+                      </form>
+                    )}
+                  </div>
                 )}
               </div>
             );

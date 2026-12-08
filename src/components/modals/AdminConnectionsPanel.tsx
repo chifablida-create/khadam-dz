@@ -1,7 +1,8 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   Phone,
   MessageSquare,
+  MessageCircle,
   Send,
   Search,
   CheckCircle2,
@@ -18,13 +19,20 @@ import {
   Check,
   UserPlus,
   Bot,
-  Image as ImageIcon
+  Image as ImageIcon,
+  Lock
 } from 'lucide-react';
-import { CraftsmanUser, RequestDialogueMessage, RequestItem } from '../../types';
+import {
+  CraftsmanUser,
+  DialogueChannel,
+  RequestDialogueMessage,
+  RequestItem
+} from '../../types';
 import { formatRelativeTime, getCraftIcon } from '../../data/constants';
 import {
   ConnectionAgreementState,
   getConnectionAgreementState,
+  getMessageChannel,
   isConnectedCustomerCraftsmanRequest,
   parseDialogueMessages
 } from '../../utils/dialogueHelper';
@@ -38,7 +46,8 @@ interface AdminConnectionsPanelProps {
     req: RequestItem,
     sender: 'customer' | 'craftsman' | 'admin' | 'bot',
     senderName: string,
-    text: string
+    text: string,
+    channel?: DialogueChannel
   ) => void;
   onAdminCreditCraftsmanByPhone?: (
     phone: string,
@@ -76,12 +85,23 @@ function findMatchedCraftsman(
   return partial || null;
 }
 
-const ADMIN_QUICK_TEMPLATES = [
-  'مرحباً بكم، معكم إدارة خدّام DZ للمساعدة والتوفيق بينكما.',
-  'يرجى تأكيد السعر النهائي وموعد القدوم هنا في الحوار لتثبيت الاتفاق.',
-  'يرجى احترام الموعد المتفق عليه وإبلاغ الطرف الآخر في حال وجود أي تأخير.',
-  'نعتذر عن عدم إتمام الاتفاق، يمكن للإدارة تعويض النقاط أو ربط حرفي آخر.'
-];
+const ADMIN_TEMPLATES_BY_CHANNEL: Record<DialogueChannel, string[]> = {
+  admin_customer: [
+    'مرحباً بك، معك إدارة خدّام DZ في محادثة خاصة بك. هل تم الاتفاق مع الحرفي أم تحتاج حرفياً آخر؟',
+    'هل تواصل معك الحرفي في الموعد؟ يمكنك الرد علينا هنا بسرية تامة.',
+    'سنتابع طلبك فوراً ويمكننا ربطك بحرفي موثوق آخر من ولايتك.'
+  ],
+  admin_craftsman: [
+    'مرحباً بك، معك إدارة خدّام DZ في محادثة خاصة بك. كيف جرى تواصلك مع هذا الزبون؟',
+    'إذا لم يرد الزبون على الهاتف أو تم إلغاء الموعد أخبرنا هنا لتعويض نقاطك.',
+    'يرجى تأكيد السعر والموعد مع الزبون وإبلاغنا إذا احتجت مساعدة.'
+  ],
+  shared: [
+    'مرحباً بكم، معكم إدارة خدّام DZ للمساعدة والتوفيق بينكما.',
+    'يرجى تأكيد السعر النهائي وموعد القدوم هنا في الحوار لتثبيت الاتفاق.',
+    'يرجى احترام الموعد المتفق عليه وإبلاغ الطرف الآخر في حال وجود أي تأخير.'
+  ]
+};
 
 const DISAGREEMENT_PRESETS = [
   'اختلفا في السعر',
@@ -104,6 +124,7 @@ export const AdminConnectionsPanel: React.FC<AdminConnectionsPanelProps> = ({
   const [filterMode, setFilterMode] = useState<FilterMode>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedReqId, setSelectedReqId] = useState<string | null>(null);
+  const [chatChannel, setChatChannel] = useState<DialogueChannel>('shared');
 
   const [adminMsgText, setAdminMsgText] = useState('');
   const [senderRoleMode, setSenderRoleMode] = useState<'admin' | 'bot'>('admin');
@@ -113,6 +134,9 @@ export const AdminConnectionsPanel: React.FC<AdminConnectionsPanelProps> = ({
   const [assignCraftsmanId, setAssignCraftsmanId] = useState('');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [expandedPhoto, setExpandedPhoto] = useState(false);
+
+  const composerSectionRef = useRef<HTMLDivElement>(null);
+  const msgInputRef = useRef<HTMLInputElement>(null);
 
   const mappedItems = useMemo(() => {
     return requests.map((req) => {
@@ -218,7 +242,36 @@ export const AdminConnectionsPanel: React.FC<AdminConnectionsPanelProps> = ({
     });
   }, [craftsmen, activeItem]);
 
+  const activeChannelCounts = useMemo(() => {
+    if (!activeItem) {
+      return { shared: 0, admin_customer: 0, admin_craftsman: 0 };
+    }
+    let shared = 0;
+    let admin_customer = 0;
+    let admin_craftsman = 0;
+    for (const m of activeItem.messages) {
+      const ch = getMessageChannel(m);
+      if (ch === 'admin_customer') admin_customer++;
+      else if (ch === 'admin_craftsman') admin_craftsman++;
+      else shared++;
+    }
+    return { shared, admin_customer, admin_craftsman };
+  }, [activeItem]);
+
+  const visibleMessages = useMemo(() => {
+    if (!activeItem) return [];
+    return activeItem.messages.filter((m) => getMessageChannel(m) === chatChannel);
+  }, [activeItem, chatChannel]);
+
   const isMobileDetailOpen = Boolean(selectedReqId && activeItem);
+
+  const openPrivateChatChannel = (channel: DialogueChannel) => {
+    setChatChannel(channel);
+    setTimeout(() => {
+      composerSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      msgInputRef.current?.focus();
+    }, 60);
+  };
 
   const handleCopyPhone = async (labelKey: string, value: string) => {
     try {
@@ -246,7 +299,8 @@ export const AdminConnectionsPanel: React.FC<AdminConnectionsPanelProps> = ({
       updatedReq,
       'admin',
       'إدارة خدّام DZ',
-      `🔗 ربطت الإدارة الحرفي (${chosen.name} — ${chosen.craft}) بهذا الطلب لبدء التواصل مع الزبون.`
+      `🔗 ربطت الإدارة الحرفي (${chosen.name} — ${chosen.craft}) بهذا الطلب لبدء التواصل مع الزبون.`,
+      'shared'
     );
     setAssignCraftsmanId('');
     if (filterMode === 'unassigned') {
@@ -261,18 +315,25 @@ export const AdminConnectionsPanel: React.FC<AdminConnectionsPanelProps> = ({
     if (!activeItem) return;
     const clean = adminMsgText.trim();
     if (!clean) return;
+    if (chatChannel === 'admin_craftsman' && !activeItem.craftsmanLabel) {
+      showNotice('⚠️ يرجى ربط حرفي بالطلب أولاً لمراسلته بشكل فردي.');
+      return;
+    }
     onSendDialogueMessage(
       activeItem.req,
       senderRoleMode,
       senderRoleMode === 'bot' ? 'البوت المساعد' : 'إدارة خدّام DZ',
-      clean
+      clean,
+      chatChannel
     );
     setAdminMsgText('');
-    showNotice(
-      senderRoleMode === 'bot'
-        ? '🤖 تم إرسال رسالة التذكير التلقائية في الحوار!'
-        : '🛡️ تم إرسال رسالة الإدارة في الحوار بين الزبون والحرفي!'
-    );
+    if (chatChannel === 'admin_customer') {
+      showNotice('💬 تم إرسال رسالتك الفردية للزبون وحده!');
+    } else if (chatChannel === 'admin_craftsman') {
+      showNotice(`💬 تم إرسال رسالتك الفردية للحرفي (${activeItem.craftsmanLabel}) وحده!`);
+    } else {
+      showNotice('🛡️ تم إرسال رسالة الإدارة في الحوار المشترك!');
+    }
   };
 
   const handleConfirmAgreedByAdmin = () => {
@@ -295,7 +356,8 @@ export const AdminConnectionsPanel: React.FC<AdminConnectionsPanelProps> = ({
       updatedReq,
       'admin',
       'إدارة خدّام DZ',
-      `🤝 ثبتت الإدارة الاتفاق بين الطرفين (${craftsmanName}) — الموعد: ${timeNote}`
+      `🤝 ثبتت الإدارة الاتفاق بين الطرفين (${craftsmanName}) — الموعد: ${timeNote}`,
+      'shared'
     );
     setAgreeTimeDraft('');
     setShowCancelBox(false);
@@ -320,7 +382,8 @@ export const AdminConnectionsPanel: React.FC<AdminConnectionsPanelProps> = ({
       updatedReq,
       'admin',
       'إدارة خدّام DZ',
-      `⚠️ سجلت الإدارة عدم التفاهم وأعادت فتح الطلب — السبب: ${reason}`
+      `⚠️ سجلت الإدارة عدم التفاهم وأعادت فتح الطلب — السبب: ${reason}`,
+      'shared'
     );
     setCancelReasonDraft('');
     setShowCancelBox(false);
@@ -343,7 +406,8 @@ export const AdminConnectionsPanel: React.FC<AdminConnectionsPanelProps> = ({
       updatedReq,
       'admin',
       'إدارة خدّام DZ',
-      '🏁 أكدت الإدارة إتمام العمل بنجاح بين الزبون والحرفي.'
+      '🏁 أكدت الإدارة إتمام العمل بنجاح بين الزبون والحرفي.',
+      'shared'
     );
     showNotice('🏁 تم تحديد العمل كمكتمل ✓');
   };
@@ -369,7 +433,8 @@ export const AdminConnectionsPanel: React.FC<AdminConnectionsPanelProps> = ({
       activeItem.req,
       'admin',
       'إدارة خدّام DZ',
-      `🪙 تدخلت الإدارة ومنحت الحرفي (${activeItem.craftsmanLabel}) تعويضاً بـ +25 نقطة.`
+      `🪙 تدخلت الإدارة ومنحت الحرفي (${activeItem.craftsmanLabel}) تعويضاً بـ +25 نقطة.`,
+      'admin_craftsman'
     );
   };
 
@@ -432,7 +497,7 @@ export const AdminConnectionsPanel: React.FC<AdminConnectionsPanelProps> = ({
   const customerPhoto = activeItem?.req.photoMediaUrl || activeItem?.req.photoUrl || '';
 
   return (
-    <div className="space-y-3 h-full flex flex-col">
+    <div className="space-y-3 flex flex-col">
       {/* Compact Workspace Toolbar: Segmented Filter Tabs + Search */}
       <div
         className={`p-2.5 rounded-xl border flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 shrink-0 ${
@@ -513,7 +578,7 @@ export const AdminConnectionsPanel: React.FC<AdminConnectionsPanelProps> = ({
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 flex-1 min-h-0">
           {/* LEFT LIST: Threads & Customer-Craftsman Connections */}
           <div
-            className={`lg:col-span-5 rounded-xl border overflow-y-auto divide-y min-h-[260px] max-h-[65vh] ${
+            className={`lg:col-span-5 rounded-xl border overflow-y-auto divide-y min-h-[260px] lg:max-h-[70vh] ${
               isMobileDetailOpen ? 'hidden lg:block' : 'block'
             } ${
               isDark
@@ -588,10 +653,10 @@ export const AdminConnectionsPanel: React.FC<AdminConnectionsPanelProps> = ({
             })}
           </div>
 
-          {/* RIGHT ROOM: Mediation, Two-Party Contact & Dialogue */}
+          {/* RIGHT ROOM: Mediation, Two-Party Contact & Individual/Shared Chat */}
           {activeItem && (
             <div
-              className={`lg:col-span-7 flex flex-col rounded-xl border overflow-hidden max-h-[75vh] lg:max-h-[65vh] ${
+              className={`lg:col-span-7 flex flex-col rounded-xl border overflow-hidden lg:max-h-[70vh] ${
                 isMobileDetailOpen ? 'flex' : 'hidden lg:flex'
               } ${
                 isDark
@@ -683,11 +748,11 @@ export const AdminConnectionsPanel: React.FC<AdminConnectionsPanelProps> = ({
                   </div>
                 )}
 
-                {/* Customer <-> Craftsman Direct Contact Strip */}
+                {/* Customer <-> Craftsman Direct Contact Strip (With Individual Chat Buttons Under WhatsApp) */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  {/* Customer */}
+                  {/* Customer Box */}
                   <div
-                    className={`p-2.5 rounded-lg border space-y-2 ${
+                    className={`p-2.5 rounded-lg border space-y-1.5 ${
                       isDark ? 'bg-slate-950 border-slate-800' : 'bg-white border-slate-200'
                     }`}
                   >
@@ -710,26 +775,46 @@ export const AdminConnectionsPanel: React.FC<AdminConnectionsPanelProps> = ({
                     <div className="flex items-center gap-1.5">
                       <a
                         href={`tel:${activeItem.req.phone.replace(/\s+/g, '')}`}
-                        className="flex-1 h-8 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold inline-flex items-center justify-center gap-1 no-underline whitespace-nowrap"
+                        className="flex-1 h-9 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold inline-flex items-center justify-center gap-1 no-underline whitespace-nowrap"
                       >
-                        <Phone className="w-3 h-3" />
+                        <Phone className="w-3.5 h-3.5" />
                         <span>اتصال بالزبون</span>
                       </a>
                       <a
                         href={`https://wa.me/213${activeItem.req.phone.replace(/\D/g, '').replace(/^0/, '')}`}
                         target="_blank"
                         rel="noreferrer"
-                        className="flex-1 h-8 rounded-md bg-[#25D366] hover:bg-[#20ba59] text-white text-[11px] font-bold inline-flex items-center justify-center gap-1 no-underline whitespace-nowrap"
+                        className="flex-1 h-9 rounded-md bg-[#25D366] hover:bg-[#20ba59] text-white text-[11px] font-bold inline-flex items-center justify-center gap-1 no-underline whitespace-nowrap"
                       >
-                        <MessageSquare className="w-3 h-3" />
+                        <MessageSquare className="w-3.5 h-3.5" />
                         <span>واتساب</span>
                       </a>
                     </div>
+                    {/* Dedicated Private Chat Button Directly Under Customer WhatsApp */}
+                    <button
+                      type="button"
+                      onClick={() => openPrivateChatChannel('admin_customer')}
+                      className={`w-full h-9 rounded-md border text-[11px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition whitespace-nowrap ${
+                        chatChannel === 'admin_customer'
+                          ? 'bg-emerald-700 text-white border-emerald-700 ring-2 ring-emerald-400/40'
+                          : isDark
+                          ? 'bg-emerald-950/50 border-emerald-700/60 text-emerald-300 hover:bg-emerald-900/60'
+                          : 'bg-emerald-50 border-emerald-300 text-emerald-900 hover:bg-emerald-100'
+                      }`}
+                    >
+                      <MessageCircle className="w-3.5 h-3.5 shrink-0" />
+                      <span>محادثة فردية: الزبون وحده</span>
+                      {activeChannelCounts.admin_customer > 0 && (
+                        <span className="font-mono tabular-nums text-[10px] opacity-85">
+                          ({activeChannelCounts.admin_customer})
+                        </span>
+                      )}
+                    </button>
                   </div>
 
-                  {/* Craftsman */}
+                  {/* Craftsman Box */}
                   <div
-                    className={`p-2.5 rounded-lg border space-y-2 ${
+                    className={`p-2.5 rounded-lg border space-y-1.5 ${
                       isDark ? 'bg-slate-950 border-slate-800' : 'bg-white border-slate-200'
                     }`}
                   >
@@ -760,9 +845,9 @@ export const AdminConnectionsPanel: React.FC<AdminConnectionsPanelProps> = ({
                       <div className="flex items-center gap-1.5">
                         <a
                           href={`tel:${activeItem.matchedCraftsman.phone.replace(/\s+/g, '')}`}
-                          className="flex-1 h-8 rounded-md bg-sky-600 hover:bg-sky-700 text-white text-[11px] font-bold inline-flex items-center justify-center gap-1 no-underline whitespace-nowrap"
+                          className="flex-1 h-9 rounded-md bg-sky-600 hover:bg-sky-700 text-white text-[11px] font-bold inline-flex items-center justify-center gap-1 no-underline whitespace-nowrap"
                         >
-                          <Phone className="w-3 h-3" />
+                          <Phone className="w-3.5 h-3.5" />
                           <span>اتصال بالحرفي</span>
                         </a>
                         <a
@@ -771,9 +856,9 @@ export const AdminConnectionsPanel: React.FC<AdminConnectionsPanelProps> = ({
                             .replace(/^0/, '')}`}
                           target="_blank"
                           rel="noreferrer"
-                          className="flex-1 h-8 rounded-md bg-[#25D366] hover:bg-[#20ba59] text-white text-[11px] font-bold inline-flex items-center justify-center gap-1 no-underline whitespace-nowrap"
+                          className="flex-1 h-9 rounded-md bg-[#25D366] hover:bg-[#20ba59] text-white text-[11px] font-bold inline-flex items-center justify-center gap-1 no-underline whitespace-nowrap"
                         >
-                          <MessageSquare className="w-3 h-3" />
+                          <MessageSquare className="w-3.5 h-3.5" />
                           <span>واتساب</span>
                         </a>
                       </div>
@@ -785,7 +870,7 @@ export const AdminConnectionsPanel: React.FC<AdminConnectionsPanelProps> = ({
                             setAssignCraftsmanId(e.target.value);
                             if (e.target.value) handleAssignCraftsman(e.target.value);
                           }}
-                          className={`w-full h-8 px-2 rounded-md border text-[11px] font-bold outline-none cursor-pointer ${
+                          className={`w-full h-9 px-2 rounded-md border text-[11px] font-bold outline-none cursor-pointer ${
                             isDark
                               ? 'bg-slate-900 border-slate-700 text-white'
                               : 'bg-slate-50 border-slate-300 text-slate-900'
@@ -800,10 +885,31 @@ export const AdminConnectionsPanel: React.FC<AdminConnectionsPanelProps> = ({
                         </select>
                       </div>
                     )}
+
+                    {/* Dedicated Private Chat Button Directly Under Craftsman WhatsApp */}
+                    <button
+                      type="button"
+                      onClick={() => openPrivateChatChannel('admin_craftsman')}
+                      className={`w-full h-9 rounded-md border text-[11px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition whitespace-nowrap ${
+                        chatChannel === 'admin_craftsman'
+                          ? 'bg-sky-700 text-white border-sky-700 ring-2 ring-sky-400/40'
+                          : isDark
+                          ? 'bg-sky-950/50 border-sky-700/60 text-sky-300 hover:bg-sky-900/60'
+                          : 'bg-sky-50 border-sky-300 text-sky-900 hover:bg-sky-100'
+                      }`}
+                    >
+                      <MessageCircle className="w-3.5 h-3.5 shrink-0" />
+                      <span>محادثة فردية: الحرفي وحده</span>
+                      {activeChannelCounts.admin_craftsman > 0 && (
+                        <span className="font-mono tabular-nums text-[10px] opacity-85">
+                          ({activeChannelCounts.admin_craftsman})
+                        </span>
+                      )}
+                    </button>
                   </div>
                 </div>
 
-                {/* Quick Re-assign / Status Notice Strip */}
+                {/* Agreement / Disagreement Note */}
                 {activeItem.state === 'agreed' && (
                   <div className="text-xs font-bold text-emerald-700 dark:text-emerald-400 flex items-center gap-1.5">
                     <Handshake className="w-3.5 h-3.5 shrink-0" />
@@ -820,23 +926,93 @@ export const AdminConnectionsPanel: React.FC<AdminConnectionsPanelProps> = ({
                 )}
               </div>
 
+              {/* Conversation Channel Switcher (Private Customer / Private Craftsman / Shared) */}
+              <div
+                className={`px-3 py-2 border-b flex items-center justify-between gap-2 flex-wrap shrink-0 ${
+                  isDark ? 'bg-slate-950/70 border-slate-800' : 'bg-slate-100/70 border-slate-200'
+                }`}
+              >
+                <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
+                  {[
+                    {
+                      id: 'admin_customer' as DialogueChannel,
+                      label: 'الزبون وحده',
+                      count: activeChannelCounts.admin_customer,
+                      activeClass: 'bg-emerald-600 text-white border-emerald-600'
+                    },
+                    {
+                      id: 'admin_craftsman' as DialogueChannel,
+                      label: 'الحرفي وحده',
+                      count: activeChannelCounts.admin_craftsman,
+                      activeClass: 'bg-sky-600 text-white border-sky-600'
+                    },
+                    {
+                      id: 'shared' as DialogueChannel,
+                      label: 'الحوار المشترك',
+                      count: activeChannelCounts.shared,
+                      activeClass: 'bg-amber-500 text-black border-amber-500'
+                    }
+                  ].map((ch) => {
+                    const isChActive = chatChannel === ch.id;
+                    return (
+                      <button
+                        key={ch.id}
+                        type="button"
+                        onClick={() => setChatChannel(ch.id)}
+                        className={`px-2.5 py-1 rounded-md border text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition ${
+                          isChActive
+                            ? ch.activeClass
+                            : isDark
+                            ? 'bg-slate-900 border-slate-700 text-slate-300 hover:text-white'
+                            : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'
+                        }`}
+                      >
+                        {ch.id !== 'shared' && <Lock className="w-3 h-3 opacity-80" />}
+                        <span>{ch.label}</span>
+                        <span className="font-mono tabular-nums text-[10px] opacity-80">
+                          {ch.count}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <span className="text-[11px] font-bold opacity-75">
+                  {chatChannel === 'admin_customer'
+                    ? 'خاصة بالإدارة والزبون فقط (لا يراها الحرفي)'
+                    : chatChannel === 'admin_craftsman'
+                    ? 'خاصة بالإدارة والحرفي فقط (لا يراها الزبون)'
+                    : 'يراها الزبون والحرفي والإدارة معاً'}
+                </span>
+              </div>
+
               {/* Conversation Thread */}
               <div className="flex-1 overflow-y-auto p-3 space-y-2.5 min-h-[200px]">
-                {activeItem.messages.length === 0 ? (
+                {visibleMessages.length === 0 ? (
                   <div
-                    className={`h-full min-h-[160px] flex flex-col items-center justify-center text-center p-4 rounded-lg border border-dashed ${
+                    className={`h-full min-h-[150px] flex flex-col items-center justify-center text-center p-4 rounded-lg border border-dashed ${
                       isDark
                         ? 'border-slate-800 text-slate-400'
                         : 'border-slate-300 text-slate-500'
                     }`}
                   >
-                    <p className="text-xs font-bold">لا توجد رسائل مسجلة بعد في هذا التواصل.</p>
+                    <p className="text-xs font-bold">
+                      {chatChannel === 'admin_customer'
+                        ? 'لا توجد رسائل فردية مع الزبون بعد.'
+                        : chatChannel === 'admin_craftsman'
+                        ? 'لا توجد رسائل فردية مع الحرفي بعد.'
+                        : 'لا توجد رسائل في الحوار المشترك بعد.'}
+                    </p>
                     <p className="text-[11px] mt-1 opacity-80">
-                      أرسل رسالة تدخل أدناه ليراها الزبون والحرفي مباشرة في شاشة الطلب.
+                      {chatChannel === 'admin_customer'
+                        ? 'اكتب رسالتك في الأسفل ليراها الزبون وحده ويتمكن من الرد عليك.'
+                        : chatChannel === 'admin_craftsman'
+                        ? 'اكتب رسالتك في الأسفل ليراها الحرفي وحده ويتمكن من الرد عليك.'
+                        : 'أرسل رسالة أدناه ليراها الزبون والحرفي معاً في شاشة الطلب.'}
                     </p>
                   </div>
                 ) : (
-                  activeItem.messages.map((m: RequestDialogueMessage) => {
+                  visibleMessages.map((m: RequestDialogueMessage) => {
                     if (m.sender === 'admin') {
                       return (
                         <div
@@ -911,13 +1087,14 @@ export const AdminConnectionsPanel: React.FC<AdminConnectionsPanelProps> = ({
 
               {/* Admin Mediation Composer & Arbitration Controls */}
               <div
+                ref={composerSectionRef}
                 className={`p-3 border-t space-y-2 shrink-0 ${
                   isDark ? 'bg-slate-900 border-slate-800' : 'bg-slate-50 border-slate-200'
                 }`}
               >
-                {/* Quick Templates */}
+                {/* Quick Templates for Current Channel */}
                 <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-                  {ADMIN_QUICK_TEMPLATES.map((tpl) => (
+                  {ADMIN_TEMPLATES_BY_CHANNEL[chatChannel].map((tpl) => (
                     <button
                       key={tpl}
                       type="button"
@@ -956,10 +1133,17 @@ export const AdminConnectionsPanel: React.FC<AdminConnectionsPanelProps> = ({
                   </button>
 
                   <input
+                    ref={msgInputRef}
                     type="text"
                     value={adminMsgText}
                     onChange={(e) => setAdminMsgText(e.target.value)}
-                    placeholder="اكتب رسالة ليراها الزبون والحرفي..."
+                    placeholder={
+                      chatChannel === 'admin_customer'
+                        ? 'اكتب محادثة فردية للزبون وحده...'
+                        : chatChannel === 'admin_craftsman'
+                        ? 'اكتب محادثة فردية للحرفي وحده...'
+                        : 'اكتب رسالة في الحوار المشترك...'
+                    }
                     className={`flex-1 h-9 px-3 rounded-lg border text-xs font-bold outline-none ${
                       isDark
                         ? 'bg-slate-950 border-slate-700 text-white placeholder-slate-500'
@@ -969,10 +1153,20 @@ export const AdminConnectionsPanel: React.FC<AdminConnectionsPanelProps> = ({
 
                   <button
                     type="submit"
-                    className="h-9 px-3.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs inline-flex items-center gap-1.5 cursor-pointer shrink-0 whitespace-nowrap"
+                    className={`h-9 px-3.5 rounded-lg text-white font-bold text-xs inline-flex items-center gap-1.5 cursor-pointer shrink-0 whitespace-nowrap ${
+                      chatChannel === 'admin_craftsman'
+                        ? 'bg-sky-600 hover:bg-sky-700'
+                        : 'bg-emerald-600 hover:bg-emerald-700'
+                    }`}
                   >
                     <Send className="w-3.5 h-3.5 rtl:rotate-180" />
-                    <span>إرسال</span>
+                    <span>
+                      {chatChannel === 'admin_customer'
+                        ? 'إرسال للزبون'
+                        : chatChannel === 'admin_craftsman'
+                        ? 'إرسال للحرفي'
+                        : 'إرسال للجميع'}
+                    </span>
                   </button>
                 </form>
 

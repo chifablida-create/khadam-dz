@@ -497,13 +497,20 @@ export default function App() {
     req: RequestItem,
     sender: 'customer' | 'craftsman' | 'admin' | 'bot',
     senderName: string,
-    text: string
+    text: string,
+    channel: 'shared' | 'admin_customer' | 'admin_craftsman' = 'shared'
   ): RequestItem => {
     const cleanText = String(text || '').trim();
     if (!cleanText) return req;
     const existing = Array.isArray(req.dialogueMessages) ? req.dialogueMessages : [];
     const last = existing[existing.length - 1];
-    if (last && last.sender === sender && last.text === cleanText && Date.now() - last.ts < 4000) {
+    if (
+      last &&
+      last.sender === sender &&
+      last.text === cleanText &&
+      (last.channel || 'shared') === channel &&
+      Date.now() - last.ts < 4000
+    ) {
       return req;
     }
     const newMsg: RequestDialogueMessage = {
@@ -511,7 +518,8 @@ export default function App() {
       sender,
       senderName: String(senderName || '').trim() || 'مشارك',
       text: cleanText,
-      ts: Date.now()
+      ts: Date.now(),
+      ...(channel !== 'shared' ? { channel } : {})
     };
     return {
       ...req,
@@ -523,7 +531,8 @@ export default function App() {
     reqOrId: RequestItem | string,
     sender: 'customer' | 'craftsman' | 'admin' | 'bot',
     senderName: string,
-    text: string
+    text: string,
+    channel: 'shared' | 'admin_customer' | 'admin_craftsman' = 'shared'
   ) => {
     const cleanText = String(text || '').trim();
     if (!cleanText) return;
@@ -545,11 +554,17 @@ export default function App() {
           }
         : baseReq;
 
-    const updatedReq = buildWithDialogueMessage(mergedBase, sender, senderName, cleanText);
+    const updatedReq = buildWithDialogueMessage(mergedBase, sender, senderName, cleanText, channel);
     syncSingleRequestUpdate(updatedReq);
 
     if (sender === 'admin') {
-      showSyncToast('🛡️ تم إرسال تدخل الإدارة في الحوار ومزامنته للزبون والحرفي!');
+      showSyncToast(
+        channel === 'admin_customer'
+          ? '💬 تم إرسال رسالتك الفردية للزبون وحده!'
+          : channel === 'admin_craftsman'
+          ? '💬 تم إرسال رسالتك الفردية للحرفي وحده!'
+          : '🛡️ تم إرسال تدخل الإدارة في الحوار ومزامنته للزبون والحرفي!'
+      );
     }
   };
 

@@ -1,9 +1,12 @@
+export type DialogueChannel = 'shared' | 'admin_customer' | 'admin_craftsman';
+
 export interface RequestDialogueMessage {
   id: string;
   sender: 'customer' | 'craftsman' | 'admin' | 'bot';
   senderName: string;
   text: string;
   ts: number;
+  channel?: DialogueChannel;
 }
 
 export interface CraftsmanWorkPhoto {

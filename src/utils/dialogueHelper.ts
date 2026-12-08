@@ -1,19 +1,30 @@
-import { RequestDialogueMessage, RequestItem } from '../types';
+import { DialogueChannel, RequestDialogueMessage, RequestItem } from '../types';
+
+export function getMessageChannel(m: Partial<RequestDialogueMessage>): DialogueChannel {
+  if (m.channel === 'admin_customer' || m.channel === 'admin_craftsman') {
+    return m.channel;
+  }
+  return 'shared';
+}
 
 export function parseDialogueMessages(raw: unknown): RequestDialogueMessage[] {
   if (Array.isArray(raw)) {
     return raw
       .filter((m) => m && typeof m === 'object' && typeof m.text === 'string' && m.text.trim())
-      .map((m, idx) => ({
-        id: String(m.id || `dlg_${m.ts || Date.now()}_${idx}`),
-        sender:
-          m.sender === 'customer' || m.sender === 'craftsman' || m.sender === 'admin' || m.sender === 'bot'
-            ? m.sender
-            : 'craftsman',
-        senderName: String(m.senderName || '').trim() || 'مشارك',
-        text: String(m.text).trim(),
-        ts: typeof m.ts === 'number' && !Number.isNaN(m.ts) ? m.ts : Date.now()
-      }))
+      .map((m, idx) => {
+        const channel = getMessageChannel(m as Partial<RequestDialogueMessage>);
+        return {
+          id: String(m.id || `dlg_${m.ts || Date.now()}_${idx}`),
+          sender:
+            m.sender === 'customer' || m.sender === 'craftsman' || m.sender === 'admin' || m.sender === 'bot'
+              ? m.sender
+              : 'craftsman',
+          senderName: String(m.senderName || '').trim() || 'مشارك',
+          text: String(m.text).trim(),
+          ts: typeof m.ts === 'number' && !Number.isNaN(m.ts) ? m.ts : Date.now(),
+          ...(channel !== 'shared' ? { channel } : {})
+        };
+      })
       .sort((a, b) => a.ts - b.ts);
   }
   if (typeof raw === 'string' && raw.trim().startsWith('[')) {

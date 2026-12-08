@@ -45,7 +45,8 @@ import {
   RequestItem,
   CraftsmanUser,
   PlatformSettings,
-  BroadcastNotification
+  BroadcastNotification,
+  DialogueChannel
 } from '../../types';
 import { CRAFTS_LIST, WILAYAS_DZ } from '../../data/constants';
 import {
@@ -231,7 +232,8 @@ interface AdminDashboardModalProps {
     req: RequestItem,
     sender: 'customer' | 'craftsman' | 'admin' | 'bot',
     senderName: string,
-    text: string
+    text: string,
+    channel?: DialogueChannel
   ) => void;
   isDark: boolean;
 }
@@ -1773,9 +1775,9 @@ https://www.facebook.com/share/1CCuf6aCuD/
                   onChangeRequestStatus(updatedReq.id, updatedReq.status || 'open');
                 }
               }}
-              onSendDialogueMessage={(req, sender, senderName, text) => {
+              onSendDialogueMessage={(req, sender, senderName, text, channel) => {
                 if (onSendDialogueMessage) {
-                  onSendDialogueMessage(req, sender, senderName, text);
+                  onSendDialogueMessage(req, sender, senderName, text, channel);
                 }
               }}
               onAdminCreditCraftsmanByPhone={onAdminCreditCraftsmanByPhone}
