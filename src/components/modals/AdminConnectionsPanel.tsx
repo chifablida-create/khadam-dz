@@ -13,7 +13,12 @@ import {
   Handshake,
   Users,
   Trash2,
-  CheckCheck
+  CheckCheck,
+  Copy,
+  Check,
+  UserPlus,
+  Bot,
+  Image as ImageIcon
 } from 'lucide-react';
 import { CraftsmanUser, RequestDialogueMessage, RequestItem } from '../../types';
 import { formatRelativeTime, getCraftIcon } from '../../data/constants';
@@ -46,7 +51,7 @@ interface AdminConnectionsPanelProps {
   isDark: boolean;
 }
 
-type FilterMode = 'all' | ConnectionAgreementState;
+type FilterMode = 'all' | ConnectionAgreementState | 'unassigned';
 
 function findMatchedCraftsman(
   req: RequestItem,
@@ -75,7 +80,7 @@ const ADMIN_QUICK_TEMPLATES = [
   'مرحباً بكم، معكم إدارة خدّام DZ للمساعدة والتوفيق بينكما.',
   'يرجى تأكيد السعر النهائي وموعد القدوم هنا في الحوار لتثبيت الاتفاق.',
   'يرجى احترام الموعد المتفق عليه وإبلاغ الطرف الآخر في حال وجود أي تأخير.',
-  'نعتذر عن عدم إتمام الاتفاق، يمكن للإدارة تعويض النقاط أو إعادة فتح الطلب.'
+  'نعتذر عن عدم إتمام الاتفاق، يمكن للإدارة تعويض النقاط أو ربط حرفي آخر.'
 ];
 
 const DISAGREEMENT_PRESETS = [
@@ -101,108 +106,186 @@ export const AdminConnectionsPanel: React.FC<AdminConnectionsPanelProps> = ({
   const [selectedReqId, setSelectedReqId] = useState<string | null>(null);
 
   const [adminMsgText, setAdminMsgText] = useState('');
+  const [senderRoleMode, setSenderRoleMode] = useState<'admin' | 'bot'>('admin');
   const [agreeTimeDraft, setAgreeTimeDraft] = useState('');
   const [showCancelBox, setShowCancelBox] = useState(false);
   const [cancelReasonDraft, setCancelReasonDraft] = useState('');
+  const [assignCraftsmanId, setAssignCraftsmanId] = useState('');
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [expandedPhoto, setExpandedPhoto] = useState(false);
 
-  const connectedItems = useMemo(() => {
-    return requests
-      .filter((req) => isConnectedCustomerCraftsmanRequest(req, revealedSet))
-      .map((req) => {
-        const state = getConnectionAgreementState(req);
-        const craftsmanLabel = String(
-          req.agreedByCraftsmanName || req.revealedByCraftsmanName || ''
-        ).trim();
-        const matchedCraftsman = findMatchedCraftsman(req, craftsmen);
-        const messages = parseDialogueMessages(req.dialogueMessages);
-        const lastMsgTs =
-          messages.length > 0
-            ? messages[messages.length - 1].ts
-            : Number(req.createdAt || 0);
-        return {
-          req,
-          state,
-          craftsmanLabel: craftsmanLabel || matchedCraftsman?.name || `حرفي ${req.craft}`,
-          matchedCraftsman,
-          messages,
-          lastMsgTs
-        };
-      })
-      .sort((a, b) => b.lastMsgTs - a.lastMsgTs);
+  const mappedItems = useMemo(() => {
+    return requests.map((req) => {
+      const isConnected = isConnectedCustomerCraftsmanRequest(req, revealedSet);
+      const state = getConnectionAgreementState(req);
+      const craftsmanLabel = String(
+        req.agreedByCraftsmanName || req.revealedByCraftsmanName || ''
+      ).trim();
+      const matchedCraftsman = findMatchedCraftsman(req, craftsmen);
+      const messages = parseDialogueMessages(req.dialogueMessages);
+      const lastMsgTs =
+        messages.length > 0
+          ? messages[messages.length - 1].ts
+          : Number(req.createdAt || 0);
+      return {
+        req,
+        isConnected,
+        state,
+        craftsmanLabel:
+          craftsmanLabel || matchedCraftsman?.name || (isConnected ? `حرفي ${req.craft}` : ''),
+        matchedCraftsman,
+        messages,
+        lastMsgTs
+      };
+    });
   }, [requests, craftsmen, revealedSet]);
 
   const counts = useMemo(() => {
+    let allConnected = 0;
     let agreed = 0;
     let disagreed = 0;
     let negotiating = 0;
-    for (const item of connectedItems) {
+    let unassigned = 0;
+    for (const item of mappedItems) {
+      if (!item.isConnected) {
+        if (item.req.status !== 'completed') unassigned++;
+        continue;
+      }
+      allConnected++;
       if (item.state === 'agreed') agreed++;
       else if (item.state === 'disagreed') disagreed++;
       else negotiating++;
     }
     return {
-      all: connectedItems.length,
+      all: allConnected,
       agreed,
       disagreed,
-      negotiating
+      negotiating,
+      unassigned
     };
-  }, [connectedItems]);
+  }, [mappedItems]);
 
   const filteredItems = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return connectedItems.filter((item) => {
-      if (filterMode !== 'all' && item.state !== filterMode) return false;
-      if (!q) return true;
-      const haystack = [
-        item.req.title,
-        item.req.desc,
-        item.req.phone,
-        item.req.craft,
-        item.req.wilaya,
-        item.craftsmanLabel,
-        item.matchedCraftsman?.phone || '',
-        item.req.cancellationReason || '',
-        item.req.agreementTimeNote || '',
-        ...item.messages.map((m) => m.text)
-      ]
-        .join(' ')
-        .toLowerCase();
-      return haystack.includes(q);
-    });
-  }, [connectedItems, filterMode, searchQuery]);
+    return mappedItems
+      .filter((item) => {
+        if (filterMode === 'unassigned') {
+          if (item.isConnected || item.req.status === 'completed') return false;
+        } else {
+          if (!item.isConnected) return false;
+          if (filterMode !== 'all' && item.state !== filterMode) return false;
+        }
+        if (!q) return true;
+        const haystack = [
+          item.req.title,
+          item.req.desc,
+          item.req.phone,
+          item.req.craft,
+          item.req.wilaya,
+          item.craftsmanLabel,
+          item.matchedCraftsman?.phone || '',
+          item.req.cancellationReason || '',
+          item.req.agreementTimeNote || '',
+          ...item.messages.map((m) => m.text)
+        ]
+          .join(' ')
+          .toLowerCase();
+        return haystack.includes(q);
+      })
+      .sort((a, b) => b.lastMsgTs - a.lastMsgTs);
+  }, [mappedItems, filterMode, searchQuery]);
 
   const activeItem = useMemo(() => {
     if (selectedReqId) {
       const found = filteredItems.find((i) => i.req.id === selectedReqId);
       if (found) return found;
-      const fallback = connectedItems.find((i) => i.req.id === selectedReqId);
+      const fallback = mappedItems.find((i) => i.req.id === selectedReqId);
       if (fallback) return fallback;
     }
     return filteredItems[0] || null;
-  }, [selectedReqId, filteredItems, connectedItems]);
+  }, [selectedReqId, filteredItems, mappedItems]);
+
+  const sortedCandidateCraftsmen = useMemo(() => {
+    if (!activeItem) return craftsmen;
+    const reqCraft = String(activeItem.req.craft || '').trim();
+    const reqWilaya = String(activeItem.req.wilaya || '').trim();
+    return [...craftsmen].sort((a, b) => {
+      const scoreA =
+        (a.craft === reqCraft ? 2 : 0) + (a.wilaya === reqWilaya ? 1 : 0);
+      const scoreB =
+        (b.craft === reqCraft ? 2 : 0) + (b.wilaya === reqWilaya ? 1 : 0);
+      return scoreB - scoreA;
+    });
+  }, [craftsmen, activeItem]);
 
   const isMobileDetailOpen = Boolean(selectedReqId && activeItem);
+
+  const handleCopyPhone = async (labelKey: string, value: string) => {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopiedKey(labelKey);
+      setTimeout(() => setCopiedKey(null), 1500);
+      showNotice(`تم نسخ الرقم ${value} ✓`);
+    } catch {
+      showNotice(value);
+    }
+  };
+
+  const handleAssignCraftsman = (craftsmanId: string) => {
+    if (!activeItem || !craftsmanId) return;
+    const chosen = craftsmen.find((c) => c.id === craftsmanId);
+    if (!chosen) return;
+    const req = activeItem.req;
+    const updatedReq: RequestItem = {
+      ...req,
+      revealedByCraftsmanName: chosen.name,
+      status: req.status === 'completed' ? 'completed' : 'in_progress'
+    };
+    onUpdateRequest(updatedReq);
+    onSendDialogueMessage(
+      updatedReq,
+      'admin',
+      'إدارة خدّام DZ',
+      `🔗 ربطت الإدارة الحرفي (${chosen.name} — ${chosen.craft}) بهذا الطلب لبدء التواصل مع الزبون.`
+    );
+    setAssignCraftsmanId('');
+    if (filterMode === 'unassigned') {
+      setFilterMode('all');
+    }
+    setSelectedReqId(updatedReq.id);
+    showNotice(`✅ تم ربط الحرفي (${chosen.name}) بطلب الزبون بنجاح`);
+  };
 
   const handleSendAdminMessage = (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     if (!activeItem) return;
     const clean = adminMsgText.trim();
     if (!clean) return;
-    onSendDialogueMessage(activeItem.req, 'admin', 'إدارة خدّام DZ', clean);
+    onSendDialogueMessage(
+      activeItem.req,
+      senderRoleMode,
+      senderRoleMode === 'bot' ? 'البوت المساعد' : 'إدارة خدّام DZ',
+      clean
+    );
     setAdminMsgText('');
-    showNotice('🛡️ تم إرسال رسالة تدخل الإدارة في الحوار بين الزبون والحرفي!');
+    showNotice(
+      senderRoleMode === 'bot'
+        ? '🤖 تم إرسال رسالة التذكير التلقائية في الحوار!'
+        : '🛡️ تم إرسال رسالة الإدارة في الحوار بين الزبون والحرفي!'
+    );
   };
 
   const handleConfirmAgreedByAdmin = () => {
     if (!activeItem) return;
     const req = activeItem.req;
+    const craftsmanName = activeItem.craftsmanLabel || `حرفي ${req.craft}`;
     const timeNote =
       agreeTimeDraft.trim() || req.agreementTimeNote || 'تم تثبيت الاتفاق بإشراف الإدارة';
     const updatedReq: RequestItem = {
       ...req,
       isAgreed: true,
-      revealedByCraftsmanName: req.revealedByCraftsmanName || activeItem.craftsmanLabel,
-      agreedByCraftsmanName: req.agreedByCraftsmanName || activeItem.craftsmanLabel,
+      revealedByCraftsmanName: req.revealedByCraftsmanName || craftsmanName,
+      agreedByCraftsmanName: req.agreedByCraftsmanName || craftsmanName,
       agreementTimeNote: timeNote,
       cancellationReason: '',
       status: req.status === 'completed' ? 'completed' : 'in_progress'
@@ -212,7 +295,7 @@ export const AdminConnectionsPanel: React.FC<AdminConnectionsPanelProps> = ({
       updatedReq,
       'admin',
       'إدارة خدّام DZ',
-      `🤝 ثبتت الإدارة الاتفاق بين الطرفين (${activeItem.craftsmanLabel}) — الموعد: ${timeNote}`
+      `🤝 ثبتت الإدارة الاتفاق بين الطرفين (${craftsmanName}) — الموعد: ${timeNote}`
     );
     setAgreeTimeDraft('');
     setShowCancelBox(false);
@@ -247,11 +330,12 @@ export const AdminConnectionsPanel: React.FC<AdminConnectionsPanelProps> = ({
   const handleMarkCompletedByAdmin = () => {
     if (!activeItem) return;
     const req = activeItem.req;
+    const craftsmanName = activeItem.craftsmanLabel || `حرفي ${req.craft}`;
     const updatedReq: RequestItem = {
       ...req,
       isAgreed: true,
-      agreedByCraftsmanName: req.agreedByCraftsmanName || activeItem.craftsmanLabel,
-      revealedByCraftsmanName: req.revealedByCraftsmanName || activeItem.craftsmanLabel,
+      agreedByCraftsmanName: req.agreedByCraftsmanName || craftsmanName,
+      revealedByCraftsmanName: req.revealedByCraftsmanName || craftsmanName,
       status: 'completed'
     };
     onUpdateRequest(updatedReq);
@@ -272,7 +356,7 @@ export const AdminConnectionsPanel: React.FC<AdminConnectionsPanelProps> = ({
       return;
     }
     if (!phone && !activeItem.matchedCraftsman?.id) {
-      showNotice('⚠️ تعذر العثور على رقم هاتف الحرفي في قاعدة الحرفيين لتعويضه تلقائياً.');
+      showNotice('⚠️ يرجى ربط الحرفي من القائمة أولاً لتعويض نقاطه.');
       return;
     }
     onAdminCreditCraftsmanByPhone(
@@ -289,150 +373,152 @@ export const AdminConnectionsPanel: React.FC<AdminConnectionsPanelProps> = ({
     );
   };
 
-  const renderStatusBadge = (state: ConnectionAgreementState, req: RequestItem) => {
+  const renderStatusLabel = (
+    isConnected: boolean,
+    state: ConnectionAgreementState,
+    req: RequestItem
+  ) => {
+    if (!isConnected) {
+      return (
+        <span className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-600 dark:text-slate-300">
+          <UserPlus className="w-3.5 h-3.5 text-amber-500" />
+          <span>بانتظار ربط حرفي</span>
+        </span>
+      );
+    }
     if (req.status === 'completed') {
       return (
-        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-600 text-white text-[10px] font-black">
-          <CheckCheck className="w-3 h-3" />
+        <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 dark:text-emerald-400">
+          <CheckCheck className="w-3.5 h-3.5" />
           <span>منجز ومتفاهمين</span>
         </span>
       );
     }
     if (state === 'agreed') {
       return (
-        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/40 text-[10px] font-black">
-          <CheckCircle2 className="w-3 h-3" />
+        <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 dark:text-emerald-400">
+          <CheckCircle2 className="w-3.5 h-3.5" />
           <span>متفاهمين</span>
         </span>
       );
     }
     if (state === 'disagreed') {
       return (
-        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-red-500/15 text-red-700 dark:text-red-300 border border-red-500/40 text-[10px] font-black">
-          <XCircle className="w-3 h-3" />
+        <span className="inline-flex items-center gap-1 text-[11px] font-bold text-red-600 dark:text-red-400">
+          <XCircle className="w-3.5 h-3.5" />
           <span>غير متفاهمين</span>
         </span>
       );
     }
     return (
-      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-500/40 text-[10px] font-black">
-        <Clock className="w-3 h-3" />
-        <span>متصلين قيد الحوار</span>
+      <span className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-700 dark:text-amber-400">
+        <Clock className="w-3.5 h-3.5" />
+        <span>قيد الحوار</span>
       </span>
     );
   };
 
-  const formatMsgTime = (ts: number) => {
+  const formatMsgDateTime = (ts: number) => {
     try {
-      return new Date(ts).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+      const d = new Date(ts);
+      const time = d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+      const date = d.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' });
+      return `${date} · ${time}`;
     } catch {
       return '';
     }
   };
 
+  const customerPhoto = activeItem?.req.photoMediaUrl || activeItem?.req.photoUrl || '';
+
   return (
-    <div className="space-y-3 animate-in fade-in duration-150">
-      {/* Top Overview & Filter Strip */}
+    <div className="space-y-3 h-full flex flex-col">
+      {/* Compact Workspace Toolbar: Segmented Filter Tabs + Search */}
       <div
-        className={`p-3 rounded-2xl border space-y-2.5 ${
-          isDark
-            ? 'bg-gradient-to-br from-emerald-950/60 via-[#151a2a] to-sky-950/50 border-emerald-700/50 text-white'
-            : 'bg-gradient-to-br from-emerald-50 via-white to-sky-50 border-emerald-300 text-black'
+        className={`p-2.5 rounded-xl border flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 shrink-0 ${
+          isDark ? 'bg-slate-900/70 border-slate-800' : 'bg-slate-50 border-slate-200'
         }`}
       >
-        <div className="flex items-center justify-between gap-2 flex-wrap">
-          <div className="flex items-center gap-2">
-            <div className="w-9 h-9 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0 shadow-xs">
-              <Handshake className="w-5 h-5" />
-            </div>
-            <div>
-              <h3 className="font-black text-xs sm:text-sm">
-                متابعة الزبائن والحرفيين المتصلين والحوار والتدخل
-              </h3>
-              <p className={`text-[11px] font-bold ${isDark ? 'text-gray-300' : 'text-gray-700'}`}>
-                مراقبة حالة التفاهم، قراءة الحوار الكامل، والتدخل الإداري المباشر عند الحاجة
-              </p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-1.5 text-[11px] font-black">
-            <span className="px-2 py-1 rounded-lg bg-emerald-600 text-white">
-              متفاهمين: {counts.agreed}
-            </span>
-            <span className="px-2 py-1 rounded-lg bg-red-600 text-white">
-              غير متفاهمين: {counts.disagreed}
-            </span>
-            <span className="px-2 py-1 rounded-lg bg-amber-500 text-black">
-              قيد الحوار: {counts.negotiating}
-            </span>
-          </div>
-        </div>
-
-        {/* Filter Chips + Search */}
-        <div className="flex flex-col sm:flex-row gap-2">
-          <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
-            {[
-              { id: 'all' as FilterMode, label: `الكل (${counts.all})` },
-              { id: 'agreed' as FilterMode, label: `متفاهمين (${counts.agreed})` },
-              { id: 'disagreed' as FilterMode, label: `غير متفاهمين (${counts.disagreed})` },
-              { id: 'negotiating' as FilterMode, label: `قيد التفاوض (${counts.negotiating})` }
-            ].map((tab) => (
+        <div
+          className={`flex items-center gap-1 p-1 rounded-lg overflow-x-auto no-scrollbar ${
+            isDark ? 'bg-slate-950 border border-slate-800' : 'bg-slate-200/70'
+          }`}
+        >
+          {[
+            { id: 'all' as FilterMode, label: 'الكل', count: counts.all },
+            { id: 'negotiating' as FilterMode, label: 'قيد الحوار', count: counts.negotiating },
+            { id: 'agreed' as FilterMode, label: 'متفاهمين', count: counts.agreed },
+            { id: 'disagreed' as FilterMode, label: 'غير متفاهمين', count: counts.disagreed },
+            { id: 'unassigned' as FilterMode, label: 'بانتظار حرفي', count: counts.unassigned }
+          ].map((tab) => {
+            const active = filterMode === tab.id;
+            return (
               <button
                 key={tab.id}
                 type="button"
                 onClick={() => {
                   setFilterMode(tab.id);
                   setSelectedReqId(null);
+                  setExpandedPhoto(false);
                 }}
-                className={`shrink-0 px-2.5 py-1.5 rounded-xl text-[11px] font-black border cursor-pointer transition ${
-                  filterMode === tab.id
-                    ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                className={`whitespace-nowrap shrink-0 px-3 py-1.5 rounded-md text-xs font-bold transition cursor-pointer flex items-center gap-1.5 ${
+                  active
+                    ? isDark
+                      ? 'bg-emerald-600 text-white shadow-2xs'
+                      : 'bg-white text-slate-950 shadow-2xs'
                     : isDark
-                    ? 'bg-gray-900 border-gray-700 text-gray-300 hover:bg-gray-800'
-                    : 'bg-white border-gray-300 text-gray-800 hover:bg-gray-100'
+                    ? 'text-slate-300 hover:text-white'
+                    : 'text-slate-600 hover:text-slate-950'
                 }`}
               >
-                {tab.label}
+                <span>{tab.label}</span>
+                <span className="font-mono tabular-nums text-[11px] opacity-75">
+                  {tab.count}
+                </span>
               </button>
-            ))}
-          </div>
+            );
+          })}
+        </div>
 
-          <div className="relative flex-1 min-w-0">
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="ابحث بالرقم، اسم الحرفي، الطلب أو الولاية..."
-              className={`w-full h-9 pr-8 pl-3 rounded-xl border text-xs font-bold outline-none ${
-                isDark
-                  ? 'bg-gray-900 border-gray-700 text-white placeholder-gray-400'
-                  : 'bg-white border-gray-300 text-black placeholder-gray-500'
-              }`}
-            />
-            <Search className="w-3.5 h-3.5 absolute right-2.5 top-2.5 text-gray-400 pointer-events-none" />
-          </div>
+        <div className="relative w-full lg:w-72 shrink-0">
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="بحث بالهاتف، الحرفي، الطلب أو الولاية..."
+            className={`w-full h-9 pr-8 pl-3 rounded-lg border text-xs font-bold outline-none transition ${
+              isDark
+                ? 'bg-slate-950 border-slate-800 text-white placeholder-slate-500 focus:border-emerald-500'
+                : 'bg-white border-slate-300 text-slate-900 placeholder-slate-400 focus:border-emerald-600'
+            }`}
+          />
+          <Search className="w-3.5 h-3.5 absolute right-2.5 top-2.5 text-slate-400 pointer-events-none" />
         </div>
       </div>
 
       {/* Empty State */}
       {filteredItems.length === 0 ? (
         <div
-          className={`p-8 rounded-2xl border text-center space-y-2 ${
-            isDark ? 'bg-gray-900 border-gray-800 text-gray-300' : 'bg-gray-50 border-gray-200 text-gray-700'
+          className={`flex-1 p-10 rounded-xl border text-center flex flex-col items-center justify-center gap-2 ${
+            isDark ? 'bg-slate-900/50 border-slate-800 text-slate-300' : 'bg-white border-slate-200 text-slate-700'
           }`}
         >
-          <Users className="w-8 h-8 mx-auto opacity-50" />
-          <div className="font-black text-sm">لا توجد عمليات تواصل مطابقة حالياً</div>
-          <p className="text-xs font-bold opacity-80">
-            بمجرد كشف حرفي لرقم زبون أو بدء حوار أو تسجيل اتفاق/عدم تفاهم سيظهر هنا مع كامل التفاصيل.
+          <Users className="w-8 h-8 opacity-40" />
+          <div className="font-bold text-sm">لا توجد عمليات تواصل مطابقة</div>
+          <p className="text-xs opacity-75 max-w-md">
+            اختر «بانتظار حرفي» لربط طلبات الزبائن المفتوحة بحرفيين، أو ستظهر هنا الحوارات تلقائياً فور كشف أي حرفي لرقم زبون.
           </p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
-          {/* LEFT PANE: Connected Customer–Craftsman List */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 flex-1 min-h-0">
+          {/* LEFT LIST: Threads & Customer-Craftsman Connections */}
           <div
-            className={`md:col-span-5 space-y-2 max-h-[60vh] overflow-y-auto pr-0.5 ${
-              isMobileDetailOpen ? 'hidden md:block' : 'block'
+            className={`lg:col-span-5 rounded-xl border overflow-y-auto divide-y min-h-[260px] max-h-[65vh] ${
+              isMobileDetailOpen ? 'hidden lg:block' : 'block'
+            } ${
+              isDark
+                ? 'bg-slate-900/50 border-slate-800 divide-slate-800'
+                : 'bg-white border-slate-200 divide-slate-100'
             }`}
           >
             {filteredItems.map((item) => {
@@ -446,154 +532,185 @@ export const AdminConnectionsPanel: React.FC<AdminConnectionsPanelProps> = ({
                   onClick={() => {
                     setSelectedReqId(item.req.id);
                     setShowCancelBox(false);
+                    setExpandedPhoto(false);
+                    setAssignCraftsmanId('');
                   }}
-                  className={`w-full text-right p-3 rounded-2xl border transition cursor-pointer space-y-1.5 ${
+                  className={`w-full text-right p-3 transition cursor-pointer space-y-1.5 block ${
                     isSelected
                       ? isDark
-                        ? 'bg-emerald-950/60 border-emerald-500 ring-1 ring-emerald-500/40'
-                        : 'bg-emerald-50 border-emerald-600 ring-1 ring-emerald-500/30 shadow-xs'
+                        ? 'bg-emerald-950/50'
+                        : 'bg-emerald-50/90'
                       : isDark
-                      ? 'bg-gray-900/90 border-gray-800 hover:bg-gray-800/80'
-                      : 'bg-white border-gray-200 hover:bg-gray-50 shadow-2xs'
+                      ? 'hover:bg-slate-800/50'
+                      : 'hover:bg-slate-50'
                   }`}
                 >
-                  <div className="flex items-center justify-between gap-1.5 flex-wrap">
-                    {renderStatusBadge(item.state, item.req)}
-                    <span className="text-[10px] font-bold opacity-70">
+                  <div className="flex items-center justify-between gap-2">
+                    {renderStatusLabel(item.isConnected, item.state, item.req)}
+                    <span className="text-[11px] font-mono tabular-nums opacity-65 shrink-0">
                       {formatRelativeTime(item.lastMsgTs)}
                     </span>
                   </div>
 
-                  <div className="font-black text-xs leading-snug line-clamp-1">
+                  <div className="font-bold text-xs leading-snug line-clamp-1">
                     {getCraftIcon(item.req.craft)} {item.req.title}
                   </div>
 
-                  <div className="grid grid-cols-2 gap-1.5 text-[10px] font-bold">
-                    <div
-                      className={`px-2 py-1 rounded-lg truncate ${
-                        isDark ? 'bg-gray-800 text-gray-200' : 'bg-gray-100 text-gray-800'
-                      }`}
-                    >
-                      👤 <span dir="ltr">{item.req.phone}</span>
-                    </div>
-                    <div
-                      className={`px-2 py-1 rounded-lg truncate ${
-                        isDark ? 'bg-gray-800 text-sky-300' : 'bg-sky-50 text-sky-900'
-                      }`}
-                    >
-                      👷 {item.craftsmanLabel}
-                    </div>
+                  <div className="flex items-center gap-2 text-[11px] opacity-85 truncate">
+                    <span className="font-mono tabular-nums shrink-0" dir="ltr">
+                      {item.req.phone}
+                    </span>
+                    <span aria-hidden="true">·</span>
+                    <span className="truncate font-bold text-sky-600 dark:text-sky-400">
+                      {item.craftsmanLabel || 'بدون حرفي بعد'}
+                    </span>
+                    <span aria-hidden="true">·</span>
+                    <span className="truncate opacity-75">{item.req.wilaya}</span>
                   </div>
 
-                  {item.state === 'agreed' && item.req.agreementTimeNote && (
-                    <div className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400 truncate">
-                      ⏰ {item.req.agreementTimeNote}
-                    </div>
-                  )}
-                  {item.state === 'disagreed' && item.req.cancellationReason && (
-                    <div className="text-[10px] font-bold text-red-600 dark:text-red-400 truncate">
-                      ⚠️ السبب: {item.req.cancellationReason}
-                    </div>
-                  )}
-
-                  <div className="flex items-center justify-between gap-1 text-[10px] pt-0.5">
-                    <span className="font-bold opacity-75 truncate">
-                      {lastMsg ? `💬 ${lastMsg.senderName}: ${lastMsg.text}` : '💬 اضغط لفتح الحوار والتدخل'}
+                  <div className="flex items-center justify-between gap-2 text-[11px] pt-0.5">
+                    <span className="opacity-70 truncate">
+                      {lastMsg
+                        ? `${lastMsg.senderName}: ${lastMsg.text}`
+                        : item.req.agreementTimeNote
+                        ? `الموعد: ${item.req.agreementTimeNote}`
+                        : item.req.cancellationReason
+                        ? `السبب: ${item.req.cancellationReason}`
+                        : 'اضغط لفتح غرفة التواصل'}
                     </span>
-                    <div className="flex items-center gap-1 shrink-0">
-                      {hasAdminIntervention && (
-                        <span className="px-1.5 py-0.5 rounded bg-amber-500 text-black font-black text-[9px]">
-                          تدخل الإدارة
-                        </span>
-                      )}
-                      <span className="font-black opacity-75">({item.messages.length})</span>
-                    </div>
+                    <span className="shrink-0 font-mono tabular-nums text-[10px] opacity-75">
+                      {hasAdminIntervention ? 'تدخل · ' : ''}
+                      {item.messages.length}
+                    </span>
                   </div>
                 </button>
               );
             })}
           </div>
 
-          {/* RIGHT PANE: Conversation & Admin Mediation Room */}
+          {/* RIGHT ROOM: Mediation, Two-Party Contact & Dialogue */}
           {activeItem && (
             <div
-              className={`md:col-span-7 flex flex-col rounded-2xl border overflow-hidden ${
-                isMobileDetailOpen ? 'block' : 'hidden md:flex'
+              className={`lg:col-span-7 flex flex-col rounded-xl border overflow-hidden max-h-[75vh] lg:max-h-[65vh] ${
+                isMobileDetailOpen ? 'flex' : 'hidden lg:flex'
               } ${
                 isDark
-                  ? 'bg-[#101524] border-gray-800 text-white'
-                  : 'bg-white border-gray-300 text-black shadow-xs'
+                  ? 'bg-slate-900/70 border-slate-800 text-white'
+                  : 'bg-white border-slate-200 text-slate-950'
               }`}
             >
-              {/* Mobile Back Bar */}
+              {/* Mobile Back Header */}
               <div
-                className={`md:hidden px-3 py-2 border-b flex items-center justify-between ${
-                  isDark ? 'bg-gray-900 border-gray-800' : 'bg-gray-50 border-gray-200'
+                className={`lg:hidden px-3 py-2 border-b flex items-center justify-between shrink-0 ${
+                  isDark ? 'bg-slate-900 border-slate-800' : 'bg-slate-50 border-slate-200'
                 }`}
               >
                 <button
                   type="button"
                   onClick={() => setSelectedReqId(null)}
-                  className="h-9 px-3 rounded-xl bg-emerald-600 text-white text-xs font-black inline-flex items-center gap-1.5 cursor-pointer"
+                  className="h-9 px-3 rounded-lg bg-emerald-600 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
                 >
                   <ArrowRight className="w-4 h-4" />
-                  <span>كل المتصلين ({filteredItems.length})</span>
+                  <span>القائمة ({filteredItems.length})</span>
                 </button>
-                {renderStatusBadge(activeItem.state, activeItem.req)}
+                {renderStatusLabel(activeItem.isConnected, activeItem.state, activeItem.req)}
               </div>
 
-              {/* Participants Info Header (Customer + Craftsman Phones for Admin) */}
+              {/* Request Details & Two-Party Contact Strip */}
               <div
-                className={`p-3 border-b space-y-2.5 ${
-                  isDark ? 'bg-[#141a2d] border-gray-800' : 'bg-slate-50 border-gray-200'
+                className={`p-3 border-b space-y-2.5 shrink-0 ${
+                  isDark ? 'bg-slate-900 border-slate-800' : 'bg-slate-50/70 border-slate-200'
                 }`}
               >
+                {/* Title + Description + Optional Photo */}
                 <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      {renderStatusBadge(activeItem.state, activeItem.req)}
-                      <span className="text-[10px] font-bold opacity-75">
-                        {activeItem.req.craft} • {activeItem.req.wilaya}
-                      </span>
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex items-center gap-2 text-[11px] opacity-75 flex-wrap">
+                      {renderStatusLabel(activeItem.isConnected, activeItem.state, activeItem.req)}
+                      <span aria-hidden="true">·</span>
+                      <span>{activeItem.req.craft}</span>
+                      <span aria-hidden="true">·</span>
+                      <span>{activeItem.req.wilaya}</span>
                     </div>
-                    <h4 className="font-black text-xs sm:text-sm mt-1">
-                      {activeItem.req.title}
-                    </h4>
+                    <h4 className="font-bold text-sm leading-snug">{activeItem.req.title}</h4>
+                    {activeItem.req.desc && (
+                      <p className="text-xs opacity-80 leading-relaxed line-clamp-2">
+                        {activeItem.req.desc}
+                      </p>
+                    )}
                   </div>
 
-                  {onDeleteRequest && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onDeleteRequest(activeItem.req.id);
-                        setSelectedReqId(null);
-                      }}
-                      className="p-2 rounded-xl border border-red-500/40 text-red-500 hover:bg-red-500/10 cursor-pointer shrink-0"
-                      title="حذف الطلب نهائياً"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  )}
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {customerPhoto && (
+                      <button
+                        type="button"
+                        onClick={() => setExpandedPhoto((p) => !p)}
+                        className={`h-8 px-2.5 rounded-lg border text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer ${
+                          isDark
+                            ? 'bg-slate-800 border-slate-700 text-sky-300'
+                            : 'bg-white border-slate-300 text-slate-700'
+                        }`}
+                        title="معاينة صورة الزبون"
+                      >
+                        <ImageIcon className="w-3.5 h-3.5" />
+                        <span>صورة</span>
+                      </button>
+                    )}
+                    {onDeleteRequest && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onDeleteRequest(activeItem.req.id);
+                          setSelectedReqId(null);
+                        }}
+                        className="h-8 w-8 rounded-lg border border-red-500/30 text-red-500 hover:bg-red-500/10 flex items-center justify-center cursor-pointer"
+                        title="حذف الطلب"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
                 </div>
 
-                {/* Two-Party Contact Strip */}
+                {expandedPhoto && customerPhoto && (
+                  <div className="rounded-lg overflow-hidden border border-slate-300 dark:border-slate-700 max-h-44 bg-black/5 flex items-center justify-center">
+                    <img
+                      src={customerPhoto}
+                      alt="صورة طلب الزبون"
+                      referrerPolicy="no-referrer"
+                      className="max-h-44 object-contain"
+                    />
+                  </div>
+                )}
+
+                {/* Customer <-> Craftsman Direct Contact Strip */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  {/* Customer Box */}
+                  {/* Customer */}
                   <div
-                    className={`p-2 rounded-xl border space-y-1.5 ${
-                      isDark ? 'bg-gray-900 border-gray-800' : 'bg-white border-gray-200'
+                    className={`p-2.5 rounded-lg border space-y-2 ${
+                      isDark ? 'bg-slate-950 border-slate-800' : 'bg-white border-slate-200'
                     }`}
                   >
-                    <div className="flex items-center justify-between text-[11px] font-black">
-                      <span>👤 الزبون</span>
-                      <span className="font-mono text-emerald-600 dark:text-emerald-400" dir="ltr">
-                        {activeItem.req.phone}
-                      </span>
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <span className="font-bold">الزبون</span>
+                      <button
+                        type="button"
+                        onClick={() => handleCopyPhone('cust', activeItem.req.phone)}
+                        className="font-mono tabular-nums font-bold text-emerald-600 dark:text-emerald-400 inline-flex items-center gap-1 cursor-pointer"
+                        dir="ltr"
+                      >
+                        <span>{activeItem.req.phone}</span>
+                        {copiedKey === 'cust' ? (
+                          <Check className="w-3 h-3" />
+                        ) : (
+                          <Copy className="w-3 h-3 opacity-60" />
+                        )}
+                      </button>
                     </div>
                     <div className="flex items-center gap-1.5">
                       <a
                         href={`tel:${activeItem.req.phone.replace(/\s+/g, '')}`}
-                        className="flex-1 h-8 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-black inline-flex items-center justify-center gap-1 no-underline"
+                        className="flex-1 h-8 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold inline-flex items-center justify-center gap-1 no-underline whitespace-nowrap"
                       >
                         <Phone className="w-3 h-3" />
                         <span>اتصال بالزبون</span>
@@ -602,7 +719,7 @@ export const AdminConnectionsPanel: React.FC<AdminConnectionsPanelProps> = ({
                         href={`https://wa.me/213${activeItem.req.phone.replace(/\D/g, '').replace(/^0/, '')}`}
                         target="_blank"
                         rel="noreferrer"
-                        className="flex-1 h-8 rounded-lg bg-[#25D366] hover:bg-[#20ba59] text-white text-[10px] font-black inline-flex items-center justify-center gap-1 no-underline"
+                        className="flex-1 h-8 rounded-md bg-[#25D366] hover:bg-[#20ba59] text-white text-[11px] font-bold inline-flex items-center justify-center gap-1 no-underline whitespace-nowrap"
                       >
                         <MessageSquare className="w-3 h-3" />
                         <span>واتساب</span>
@@ -610,231 +727,280 @@ export const AdminConnectionsPanel: React.FC<AdminConnectionsPanelProps> = ({
                     </div>
                   </div>
 
-                  {/* Craftsman Box */}
+                  {/* Craftsman */}
                   <div
-                    className={`p-2 rounded-xl border space-y-1.5 ${
-                      isDark ? 'bg-gray-900 border-gray-800' : 'bg-white border-gray-200'
+                    className={`p-2.5 rounded-lg border space-y-2 ${
+                      isDark ? 'bg-slate-950 border-slate-800' : 'bg-white border-slate-200'
                     }`}
                   >
-                    <div className="flex items-center justify-between gap-1 text-[11px] font-black">
-                      <span className="truncate">👷 {activeItem.craftsmanLabel}</span>
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <span className="font-bold truncate">
+                        {activeItem.craftsmanLabel || 'حرفي غير محدد'}
+                      </span>
                       {activeItem.matchedCraftsman?.phone && (
-                        <span className="font-mono text-sky-600 dark:text-sky-400 shrink-0" dir="ltr">
-                          {activeItem.matchedCraftsman.phone}
-                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleCopyPhone('craft', activeItem.matchedCraftsman!.phone)
+                          }
+                          className="font-mono tabular-nums font-bold text-sky-600 dark:text-sky-400 inline-flex items-center gap-1 cursor-pointer shrink-0"
+                          dir="ltr"
+                        >
+                          <span>{activeItem.matchedCraftsman.phone}</span>
+                          {copiedKey === 'craft' ? (
+                            <Check className="w-3 h-3" />
+                          ) : (
+                            <Copy className="w-3 h-3 opacity-60" />
+                          )}
+                        </button>
                       )}
                     </div>
+
                     {activeItem.matchedCraftsman?.phone ? (
                       <div className="flex items-center gap-1.5">
                         <a
                           href={`tel:${activeItem.matchedCraftsman.phone.replace(/\s+/g, '')}`}
-                          className="flex-1 h-8 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-[10px] font-black inline-flex items-center justify-center gap-1 no-underline"
+                          className="flex-1 h-8 rounded-md bg-sky-600 hover:bg-sky-700 text-white text-[11px] font-bold inline-flex items-center justify-center gap-1 no-underline whitespace-nowrap"
                         >
                           <Phone className="w-3 h-3" />
                           <span>اتصال بالحرفي</span>
                         </a>
                         <a
-                          href={`https://wa.me/213${activeItem.matchedCraftsman.phone.replace(/\D/g, '').replace(/^0/, '')}`}
+                          href={`https://wa.me/213${activeItem.matchedCraftsman.phone
+                            .replace(/\D/g, '')
+                            .replace(/^0/, '')}`}
                           target="_blank"
                           rel="noreferrer"
-                          className="flex-1 h-8 rounded-lg bg-[#25D366] hover:bg-[#20ba59] text-white text-[10px] font-black inline-flex items-center justify-center gap-1 no-underline"
+                          className="flex-1 h-8 rounded-md bg-[#25D366] hover:bg-[#20ba59] text-white text-[11px] font-bold inline-flex items-center justify-center gap-1 no-underline whitespace-nowrap"
                         >
                           <MessageSquare className="w-3 h-3" />
                           <span>واتساب</span>
                         </a>
                       </div>
                     ) : (
-                      <div className="text-[10px] font-bold opacity-70 py-1">
-                        حرفي متصل عبر التطبيق (رقم الهاتف غير مسجل في الدليل)
+                      <div className="flex items-center gap-1.5">
+                        <select
+                          value={assignCraftsmanId}
+                          onChange={(e) => {
+                            setAssignCraftsmanId(e.target.value);
+                            if (e.target.value) handleAssignCraftsman(e.target.value);
+                          }}
+                          className={`w-full h-8 px-2 rounded-md border text-[11px] font-bold outline-none cursor-pointer ${
+                            isDark
+                              ? 'bg-slate-900 border-slate-700 text-white'
+                              : 'bg-slate-50 border-slate-300 text-slate-900'
+                          }`}
+                        >
+                          <option value="">+ ربط حرفي بالزبون...</option>
+                          {sortedCandidateCraftsmen.slice(0, 40).map((c) => (
+                            <option key={c.id} value={c.id}>
+                              {c.name} ({c.craft} · {c.wilaya || 'الجزائر'})
+                            </option>
+                          ))}
+                        </select>
                       </div>
                     )}
                   </div>
                 </div>
 
-                {/* Agreement or Disagreement Note */}
+                {/* Quick Re-assign / Status Notice Strip */}
                 {activeItem.state === 'agreed' && (
-                  <div
-                    className={`px-2.5 py-1.5 rounded-xl border text-[11px] font-black ${
-                      isDark
-                        ? 'bg-emerald-950/60 border-emerald-700/60 text-emerald-300'
-                        : 'bg-emerald-50 border-emerald-300 text-emerald-900'
-                    }`}
-                  >
-                    🤝 متفاهمين على العمل — الموعد:{' '}
-                    {activeItem.req.agreementTimeNote || 'تم التأكيد'}
+                  <div className="text-xs font-bold text-emerald-700 dark:text-emerald-400 flex items-center gap-1.5">
+                    <Handshake className="w-3.5 h-3.5 shrink-0" />
+                    <span>
+                      متفاهمين — الموعد: {activeItem.req.agreementTimeNote || 'تم التأكيد'}
+                    </span>
                   </div>
                 )}
                 {activeItem.state === 'disagreed' && (
-                  <div
-                    className={`px-2.5 py-1.5 rounded-xl border text-[11px] font-black ${
-                      isDark
-                        ? 'bg-red-950/60 border-red-700/60 text-red-300'
-                        : 'bg-red-50 border-red-300 text-red-900'
-                    }`}
-                  >
-                    ⚠️ غير متفاهمين — السبب المكتوب: {activeItem.req.cancellationReason}
+                  <div className="text-xs font-bold text-red-600 dark:text-red-400 flex items-center gap-1.5">
+                    <XCircle className="w-3.5 h-3.5 shrink-0" />
+                    <span>غير متفاهمين — السبب: {activeItem.req.cancellationReason}</span>
                   </div>
                 )}
               </div>
 
               {/* Conversation Thread */}
-              <div className="p-3 space-y-2 max-h-60 overflow-y-auto flex-1">
-                <div className="text-[11px] font-black opacity-75">
-                  💬 الحوار بين الزبون والحرفي ({activeItem.messages.length} رسالة):
-                </div>
-
+              <div className="flex-1 overflow-y-auto p-3 space-y-2.5 min-h-[200px]">
                 {activeItem.messages.length === 0 ? (
                   <div
-                    className={`p-4 rounded-xl border text-center text-xs font-bold ${
+                    className={`h-full min-h-[160px] flex flex-col items-center justify-center text-center p-4 rounded-lg border border-dashed ${
                       isDark
-                        ? 'bg-gray-900/70 border-gray-800 text-gray-400'
-                        : 'bg-gray-50 border-gray-200 text-gray-600'
+                        ? 'border-slate-800 text-slate-400'
+                        : 'border-slate-300 text-slate-500'
                     }`}
                   >
-                    تم ربط الزبون بالحرفي ولم تبدأ رسائل حوار مكتوبة بعد — يمكنك إرسال رسالة تدخل إداري الآن وسيرى الطرفان رسالتك مباشرة.
+                    <p className="text-xs font-bold">لا توجد رسائل مسجلة بعد في هذا التواصل.</p>
+                    <p className="text-[11px] mt-1 opacity-80">
+                      أرسل رسالة تدخل أدناه ليراها الزبون والحرفي مباشرة في شاشة الطلب.
+                    </p>
                   </div>
                 ) : (
-                  <div className="space-y-2">
-                    {activeItem.messages.map((m: RequestDialogueMessage) => {
-                      if (m.sender === 'admin') {
-                        return (
-                          <div
-                            key={m.id}
-                            className={`p-2.5 rounded-xl border-2 text-xs space-y-1 ${
-                              isDark
-                                ? 'bg-amber-950/60 border-amber-500 text-amber-100'
-                                : 'bg-amber-50 border-amber-500 text-amber-950'
-                            }`}
-                          >
-                            <div className="flex items-center justify-between text-[10px] font-black">
-                              <span className="inline-flex items-center gap-1 text-amber-600 dark:text-amber-400">
-                                <ShieldAlert className="w-3.5 h-3.5" />
-                                <span>تدخل الإدارة ({m.senderName})</span>
-                              </span>
-                              <span className="opacity-70">{formatMsgTime(m.ts)}</span>
-                            </div>
-                            <div className="font-bold leading-relaxed">{m.text}</div>
-                          </div>
-                        );
-                      }
-                      if (m.sender === 'bot') {
-                        return (
-                          <div
-                            key={m.id}
-                            className={`px-3 py-1.5 rounded-xl text-[11px] font-bold text-center border ${
-                              isDark
-                                ? 'bg-gray-900 border-gray-800 text-gray-300'
-                                : 'bg-slate-100 border-slate-200 text-slate-700'
-                            }`}
-                          >
-                            🤖 {m.text} • <span className="opacity-70">{formatMsgTime(m.ts)}</span>
-                          </div>
-                        );
-                      }
-                      const isCust = m.sender === 'customer';
+                  activeItem.messages.map((m: RequestDialogueMessage) => {
+                    if (m.sender === 'admin') {
                       return (
                         <div
                           key={m.id}
-                          className={`p-2.5 rounded-xl border text-xs space-y-1 ${
-                            isCust
-                              ? isDark
-                                ? 'bg-emerald-950/40 border-emerald-800/60 text-white'
-                                : 'bg-emerald-50 border-emerald-200 text-black'
-                              : isDark
-                              ? 'bg-sky-950/40 border-sky-800/60 text-white'
-                              : 'bg-sky-50 border-sky-200 text-black'
+                          className={`p-2.5 rounded-lg border text-xs space-y-1 ${
+                            isDark
+                              ? 'bg-amber-950/40 border-amber-500/40 text-amber-100'
+                              : 'bg-amber-50 border-amber-300 text-amber-950'
                           }`}
                         >
-                          <div className="flex items-center justify-between text-[10px] font-black">
-                            <span>
-                              {isCust ? '👤 الزبون' : `👷 الحرفي (${m.senderName})`}
+                          <div className="flex items-center justify-between text-[11px] font-bold">
+                            <span className="inline-flex items-center gap-1 text-amber-700 dark:text-amber-400">
+                              <ShieldAlert className="w-3.5 h-3.5" />
+                              <span>{m.senderName}</span>
                             </span>
-                            <span className="opacity-70">{formatMsgTime(m.ts)}</span>
+                            <span className="font-mono tabular-nums opacity-70">
+                              {formatMsgDateTime(m.ts)}
+                            </span>
                           </div>
-                          <div className="font-bold leading-relaxed">{m.text}</div>
+                          <p className="leading-relaxed">{m.text}</p>
                         </div>
                       );
-                    })}
-                  </div>
+                    }
+                    if (m.sender === 'bot') {
+                      return (
+                        <div
+                          key={m.id}
+                          className={`px-3 py-1.5 rounded-lg text-[11px] text-center border ${
+                            isDark
+                              ? 'bg-slate-900 border-slate-800 text-slate-300'
+                              : 'bg-slate-50 border-slate-200 text-slate-700'
+                          }`}
+                        >
+                          <span>{m.text}</span>
+                          <span className="mx-1.5 opacity-50">·</span>
+                          <span className="font-mono tabular-nums opacity-70">
+                            {formatMsgDateTime(m.ts)}
+                          </span>
+                        </div>
+                      );
+                    }
+                    const isCust = m.sender === 'customer';
+                    return (
+                      <div
+                        key={m.id}
+                        className={`flex flex-col ${isCust ? 'items-start' : 'items-end'}`}
+                      >
+                        <div
+                          className={`max-w-[85%] p-2.5 rounded-lg border text-xs space-y-1 ${
+                            isCust
+                              ? isDark
+                                ? 'bg-emerald-950/40 border-emerald-800/70 text-white'
+                                : 'bg-emerald-50 border-emerald-200 text-slate-950'
+                              : isDark
+                              ? 'bg-sky-950/40 border-sky-800/70 text-white'
+                              : 'bg-sky-50 border-sky-200 text-slate-950'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-3 text-[11px] font-bold">
+                            <span>{isCust ? 'الزبون' : m.senderName}</span>
+                            <span className="font-mono tabular-nums opacity-65">
+                              {formatMsgDateTime(m.ts)}
+                            </span>
+                          </div>
+                          <p className="leading-relaxed">{m.text}</p>
+                        </div>
+                      </div>
+                    );
+                  })
                 )}
               </div>
 
-              {/* Admin Intervention Controls */}
+              {/* Admin Mediation Composer & Arbitration Controls */}
               <div
-                className={`p-3 border-t space-y-2.5 ${
-                  isDark ? 'bg-[#141a2d] border-gray-800' : 'bg-amber-50/40 border-gray-200'
+                className={`p-3 border-t space-y-2 shrink-0 ${
+                  isDark ? 'bg-slate-900 border-slate-800' : 'bg-slate-50 border-slate-200'
                 }`}
               >
-                <div className="text-[11px] font-black flex items-center gap-1.5 text-amber-600 dark:text-amber-400">
-                  <ShieldAlert className="w-4 h-4" />
-                  <span>التدخل الإداري المباشر بين الزبون والحرفي:</span>
-                </div>
-
-                {/* Quick Admin Templates */}
-                <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+                {/* Quick Templates */}
+                <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
                   {ADMIN_QUICK_TEMPLATES.map((tpl) => (
                     <button
                       key={tpl}
                       type="button"
                       onClick={() => setAdminMsgText(tpl)}
-                      className={`shrink-0 px-2.5 py-1 rounded-lg border text-[10px] font-bold cursor-pointer ${
+                      className={`shrink-0 px-2.5 py-1 rounded-md border text-[11px] font-medium cursor-pointer transition ${
                         isDark
-                          ? 'bg-gray-900 border-gray-700 text-gray-200 hover:bg-gray-800'
-                          : 'bg-white border-amber-300 text-black hover:bg-amber-100'
+                          ? 'bg-slate-950 border-slate-800 text-slate-300 hover:text-white'
+                          : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-100'
                       }`}
                     >
-                      {tpl.slice(0, 34)}...
+                      {tpl.slice(0, 36)}...
                     </button>
                   ))}
                 </div>
 
-                {/* Admin Message Input */}
+                {/* Message Form */}
                 <form onSubmit={handleSendAdminMessage} className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setSenderRoleMode((m) => (m === 'admin' ? 'bot' : 'admin'))}
+                    className={`h-9 px-2.5 rounded-lg border text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer shrink-0 whitespace-nowrap ${
+                      senderRoleMode === 'bot'
+                        ? 'bg-teal-600 text-white border-teal-600'
+                        : isDark
+                        ? 'bg-slate-950 border-slate-700 text-amber-400'
+                        : 'bg-white border-slate-300 text-amber-700'
+                    }`}
+                    title="تبديل صفة المرسل: الإدارة أو البوت"
+                  >
+                    {senderRoleMode === 'bot' ? (
+                      <Bot className="w-3.5 h-3.5" />
+                    ) : (
+                      <ShieldAlert className="w-3.5 h-3.5" />
+                    )}
+                    <span>{senderRoleMode === 'bot' ? 'البوت' : 'الإدارة'}</span>
+                  </button>
+
                   <input
                     type="text"
                     value={adminMsgText}
                     onChange={(e) => setAdminMsgText(e.target.value)}
-                    placeholder="اكتب رسالة تدخل الإدارة ليراها الزبون والحرفي فوراً..."
-                    className={`flex-1 h-10 px-3 rounded-xl border text-xs font-bold outline-none ${
+                    placeholder="اكتب رسالة ليراها الزبون والحرفي..."
+                    className={`flex-1 h-9 px-3 rounded-lg border text-xs font-bold outline-none ${
                       isDark
-                        ? 'bg-gray-900 border-amber-500/50 text-white placeholder-gray-400'
-                        : 'bg-white border-amber-400 text-black placeholder-gray-500'
+                        ? 'bg-slate-950 border-slate-700 text-white placeholder-slate-500'
+                        : 'bg-white border-slate-300 text-slate-900 placeholder-slate-400'
                     }`}
                   />
+
                   <button
                     type="submit"
-                    className="h-10 px-3.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-black text-xs inline-flex items-center gap-1.5 cursor-pointer shrink-0 shadow-xs"
+                    className="h-9 px-3.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs inline-flex items-center gap-1.5 cursor-pointer shrink-0 whitespace-nowrap"
                   >
                     <Send className="w-3.5 h-3.5 rtl:rotate-180" />
-                    <span>تدخل الآن</span>
+                    <span>إرسال</span>
                   </button>
                 </form>
 
-                {/* Arbitration Action Buttons */}
-                <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                {/* Compact Arbitration Row */}
+                <div className="flex flex-wrap items-center gap-1.5">
                   <input
                     type="text"
                     value={agreeTimeDraft}
                     onChange={(e) => setAgreeTimeDraft(e.target.value)}
-                    placeholder="موعد اختياري (مثال: اليوم 16:00)"
-                    className={`h-9 px-2.5 rounded-xl border text-[11px] font-bold outline-none flex-1 min-w-[140px] ${
+                    placeholder="موعد الاتفاق (اختياري)..."
+                    className={`h-8 px-2.5 rounded-lg border text-[11px] font-bold outline-none flex-1 min-w-[130px] ${
                       isDark
-                        ? 'bg-gray-900 border-gray-700 text-white'
-                        : 'bg-white border-gray-300 text-black'
+                        ? 'bg-slate-950 border-slate-800 text-white'
+                        : 'bg-white border-slate-300 text-slate-900'
                     }`}
                   />
                   <button
                     type="button"
                     onClick={handleConfirmAgreedByAdmin}
-                    className="h-9 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-black inline-flex items-center gap-1 cursor-pointer"
+                    className="h-8 px-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
                   >
                     <CheckCircle2 className="w-3.5 h-3.5" />
-                    <span>تثبيت متفاهمين</span>
+                    <span>متفاهمين</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => setShowCancelBox((prev) => !prev)}
-                    className="h-9 px-3 rounded-xl bg-red-600 hover:bg-red-700 text-white text-[11px] font-black inline-flex items-center gap-1 cursor-pointer"
+                    className="h-8 px-2.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
                   >
                     <XCircle className="w-3.5 h-3.5" />
                     <span>غير متفاهمين</span>
@@ -842,7 +1008,7 @@ export const AdminConnectionsPanel: React.FC<AdminConnectionsPanelProps> = ({
                   <button
                     type="button"
                     onClick={handleMarkCompletedByAdmin}
-                    className="h-9 px-3 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-[11px] font-black inline-flex items-center gap-1 cursor-pointer"
+                    className="h-8 px-2.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
                   >
                     <CheckCheck className="w-3.5 h-3.5" />
                     <span>منجز</span>
@@ -851,20 +1017,20 @@ export const AdminConnectionsPanel: React.FC<AdminConnectionsPanelProps> = ({
                     <button
                       type="button"
                       onClick={handleCompensateCraftsman}
-                      className="h-9 px-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-black text-[11px] font-black inline-flex items-center gap-1 cursor-pointer"
+                      className="h-8 px-2.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-black text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
                     >
                       <Coins className="w-3.5 h-3.5" />
-                      <span>+25ن تعويض للحرفي</span>
+                      <span>+25ن تعويض</span>
                     </button>
                   )}
                 </div>
 
                 {showCancelBox && (
                   <div
-                    className={`p-2.5 rounded-xl border space-y-2 ${
+                    className={`p-2.5 rounded-lg border space-y-2 ${
                       isDark
-                        ? 'bg-red-950/40 border-red-800'
-                        : 'bg-red-50 border-red-300'
+                        ? 'bg-red-950/30 border-red-800/70'
+                        : 'bg-red-50 border-red-200'
                     }`}
                   >
                     <div className="flex items-center gap-1 flex-wrap">
@@ -873,12 +1039,12 @@ export const AdminConnectionsPanel: React.FC<AdminConnectionsPanelProps> = ({
                           key={reason}
                           type="button"
                           onClick={() => setCancelReasonDraft(reason)}
-                          className={`px-2 py-1 rounded-lg text-[10px] font-black border cursor-pointer ${
+                          className={`px-2 py-1 rounded-md text-[11px] font-bold border cursor-pointer ${
                             cancelReasonDraft === reason
                               ? 'bg-red-600 text-white border-red-600'
                               : isDark
-                              ? 'bg-gray-900 border-gray-700 text-gray-200'
-                              : 'bg-white border-red-200 text-black'
+                              ? 'bg-slate-900 border-slate-700 text-slate-200'
+                              : 'bg-white border-red-200 text-slate-900'
                           }`}
                         >
                           {reason}
@@ -890,19 +1056,19 @@ export const AdminConnectionsPanel: React.FC<AdminConnectionsPanelProps> = ({
                         type="text"
                         value={cancelReasonDraft}
                         onChange={(e) => setCancelReasonDraft(e.target.value)}
-                        placeholder="اكتب سبب عدم التفاهم لإعادة فتح الطلب..."
-                        className={`flex-1 h-9 px-2.5 rounded-xl border text-xs font-bold outline-none ${
+                        placeholder="سبب عدم التفاهم لإعادة فتح الطلب..."
+                        className={`flex-1 h-8 px-2.5 rounded-lg border text-xs font-bold outline-none ${
                           isDark
-                            ? 'bg-gray-900 border-gray-700 text-white'
-                            : 'bg-white border-gray-300 text-black'
+                            ? 'bg-slate-900 border-slate-700 text-white'
+                            : 'bg-white border-slate-300 text-slate-900'
                         }`}
                       />
                       <button
                         type="button"
                         onClick={handleConfirmDisagreedByAdmin}
-                        className="h-9 px-3 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-black cursor-pointer shrink-0"
+                        className="h-8 px-3 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-bold cursor-pointer shrink-0 whitespace-nowrap"
                       >
-                        تأكيد وإعادة فتح
+                        تأكيد
                       </button>
                     </div>
                   </div>

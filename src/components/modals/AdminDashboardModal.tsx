@@ -282,7 +282,7 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
   isDark
 }) => {
   const [localForceOpen, setLocalForceOpen] = useState<boolean>(false);
-  const [activeTab, setActiveTab] = useState<'bot' | 'fb_bot' | 'connections' | 'recharges' | 'craftsmen' | 'chats' | 'requests' | 'complaints' | 'settings'>('bot');
+  const [activeTab, setActiveTab] = useState<'bot' | 'fb_bot' | 'connections' | 'recharges' | 'craftsmen' | 'chats' | 'requests' | 'complaints' | 'settings'>('connections');
   const [fbPublisherName, setFbPublisherName] = useState<string>('Froid Chaude — شفاء البليدة');
   const [fbTargetWilaya, setFbTargetWilaya] = useState<string>('09 البليدة');
   const [fbTargetCraft, setFbTargetCraft] = useState<string>('بلومبي');
@@ -1408,81 +1408,192 @@ https://www.facebook.com/share/1CCuf6aCuD/
       isConnectedCustomerCraftsmanRequest(r, revealedSet) &&
       getConnectionAgreementState(r) === 'agreed'
   ).length;
-  const disagreedConnectionsCount = requests.filter(
-    (r) =>
-      isConnectedCustomerCraftsmanRequest(r, revealedSet) &&
-      getConnectionAgreementState(r) === 'disagreed'
+  const unassignedRequestsCount = requests.filter(
+    (r) => !isConnectedCustomerCraftsmanRequest(r, revealedSet) && r.status !== 'completed'
   ).length;
+
+  const navGroups: Array<{
+    groupTitle: string;
+    items: Array<{
+      id: typeof activeTab;
+      label: string;
+      count?: number | string;
+      icon: React.ReactNode;
+    }>;
+  }> = [
+    {
+      groupTitle: 'التواصل والطلبات',
+      items: [
+        {
+          id: 'connections',
+          label: 'تواصل الزبون والحرفي',
+          count: connectedRequestsCount,
+          icon: <Handshake className="w-4 h-4 shrink-0" />
+        },
+        {
+          id: 'requests',
+          label: 'إدارة الطلبات',
+          count: requests.length,
+          icon: <FileText className="w-4 h-4 shrink-0" />
+        },
+        {
+          id: 'chats',
+          label: 'شات الحرفيين',
+          count: chatThreads.length,
+          icon: <MessageCircle className="w-4 h-4 shrink-0" />
+        }
+      ]
+    },
+    {
+      groupTitle: 'الأعضاء والمالية',
+      items: [
+        {
+          id: 'craftsmen',
+          label: 'دليل الحرفيين',
+          count: craftsmen.length,
+          icon: <Users className="w-4 h-4 shrink-0" />
+        },
+        {
+          id: 'recharges',
+          label: 'الشحن والـ CCP',
+          count: pendingRechargesCount,
+          icon: <Coins className="w-4 h-4 shrink-0" />
+        },
+        {
+          id: 'complaints',
+          label: 'الشكاوى والتقييم',
+          count: complaints.length,
+          icon: <AlertTriangle className="w-4 h-4 shrink-0" />
+        }
+      ]
+    },
+    {
+      groupTitle: 'الأتمتة والإعدادات',
+      items: [
+        {
+          id: 'bot',
+          label: 'البوت والصلاحيات',
+          icon: <Bot className="w-4 h-4 shrink-0" />
+        },
+        {
+          id: 'fb_bot',
+          label: 'بوت فيسبوك',
+          icon: <Megaphone className="w-4 h-4 shrink-0" />
+        },
+        {
+          id: 'settings',
+          label: 'الإعدادات وكلمة السر',
+          icon: <KeyRound className="w-4 h-4 shrink-0" />
+        }
+      ]
+    }
+  ];
+
+  const allNavItems = navGroups.flatMap((g) => g.items);
 
   return (
     <div className="fixed inset-0 z-50 w-full max-w-[100vw] overflow-x-hidden bg-black/70 backdrop-blur-xs flex items-center justify-center p-0 sm:p-4">
       <div
-        className={`w-full max-w-full sm:max-w-3xl h-full sm:h-[92vh] sm:rounded-3xl border shadow-2xl flex flex-col overflow-x-hidden overflow-y-hidden ${
-          isDark ? 'bg-[#121624] border-gray-800 text-white' : 'bg-white border-gray-300 text-black'
+        className={`w-full max-w-full sm:max-w-6xl h-full sm:h-[92vh] sm:rounded-2xl border shadow-2xl flex flex-col overflow-hidden ${
+          isDark ? 'bg-[#0f1422] border-slate-800 text-white' : 'bg-white border-slate-200 text-slate-950'
         }`}
       >
-        {/* Compact Clean Emerald Header (No Heavy Black Box) */}
-        <div className="px-3 py-2 border-b border-emerald-800 flex items-center justify-between gap-1.5 shrink-0 bg-gradient-to-r from-emerald-700 via-teal-700 to-emerald-800 text-white">
-          <div className="flex items-center gap-2 min-w-0">
-            <div className="w-7 h-7 rounded-xl bg-white text-emerald-700 font-black flex items-center justify-center text-xs shadow-xs shrink-0">
-              <ShieldCheck className="w-4 h-4" />
-            </div>
-            <div className="min-w-0">
-              <div className="font-black text-xs flex items-center gap-1 text-white truncate">
-                <span>إدارة خدّام DZ</span>
-                <span className="text-[9px] bg-amber-400 text-black px-1.5 py-0.5 rounded-full font-black">
-                  Admin ⚡
-                </span>
+        {/* Clean Single-Row Top Bar (Brand + Live Sync + Utilities) */}
+        <header
+          className={`px-3 sm:px-4 py-2.5 border-b flex items-center justify-between gap-2 shrink-0 ${
+            isDark
+              ? 'bg-slate-900 border-slate-800 text-white'
+              : 'bg-white border-slate-200 text-slate-950'
+          }`}
+        >
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="flex items-center gap-2 shrink-0">
+              <div className="w-8 h-8 rounded-lg bg-emerald-600 text-white flex items-center justify-center shrink-0">
+                <ShieldCheck className="w-4 h-4" />
               </div>
+              <span className="font-bold text-sm whitespace-nowrap">إدارة خدّام DZ</span>
+            </div>
+
+            <div
+              className={`hidden sm:flex items-center gap-2 text-[11px] font-medium whitespace-nowrap ${
+                isDark ? 'text-slate-400' : 'text-slate-500'
+              }`}
+              title={elapsedSyncLabelAr}
+            >
+              <span aria-hidden="true">/</span>
+              <span className={isBrowserOnline ? 'text-emerald-600 dark:text-emerald-400 font-bold' : 'text-red-500 font-bold'}>
+                {isBrowserOnline ? 'متصل' : 'غير متصل'}
+              </span>
+              <span aria-hidden="true">·</span>
+              <span dir="ltr" className="font-mono tabular-nums">
+                {exactSyncClockStr}
+              </span>
+              <button
+                type="button"
+                onClick={async () => {
+                  setIsManualSyncing(true);
+                  try {
+                    await fetch(`${FIRESTORE_ADMIN_REST_URL}:runQuery?key=${FIRESTORE_ADMIN_API_KEY}`, {
+                      method: 'POST',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({
+                        structuredQuery: {
+                          from: [{ collectionId: 'requests' }]
+                        }
+                      })
+                    });
+                  } catch {
+                    // ignore
+                  }
+                  const syncedNow = Date.now();
+                  if (typeof window !== 'undefined') {
+                    (window as any).__KDZ_LAST_SYNC_TS__ = syncedNow;
+                  }
+                  setLastSyncTs(syncedNow);
+                  setNowTickTs(syncedNow);
+                  setIsManualSyncing(false);
+                  showNotice(`✅ تم تحديث البيانات الحية بنجاح (${new Date(syncedNow).toTimeString().slice(0, 8)})`);
+                }}
+                className={`px-2 py-1 rounded-md border text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer transition whitespace-nowrap ${
+                  isDark
+                    ? 'bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700'
+                    : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
+                }`}
+              >
+                <RefreshCw className={`w-3 h-3 ${isManualSyncing ? 'animate-spin' : ''}`} />
+                <span>تحديث</span>
+              </button>
             </div>
           </div>
 
-          <div className="flex items-center gap-1 shrink-0">
-            <button
-              type="button"
-              onClick={() => setActiveTab('settings')}
-              className={`h-7 px-2 rounded-lg font-black text-[10px] flex items-center gap-1 cursor-pointer shadow-xs ${
-                activeTab === 'settings'
-                  ? 'bg-amber-400 text-black'
-                  : 'bg-white/20 hover:bg-white/30 text-white'
-              }`}
-              title="فتح الإعدادات والـ CCP وكلمة السر"
-            >
-              <span>⚙️ الإعدادات</span>
-            </button>
+          <div className="flex items-center gap-1.5 shrink-0">
             {onOpenPromoModal && (
               <button
                 type="button"
                 onClick={onOpenPromoModal}
-                className="h-7 px-2 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-black text-[10px] flex items-center gap-1 cursor-pointer shadow-xs border border-white/25"
+                className={`h-8 px-2.5 rounded-lg border text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap ${
+                  isDark
+                    ? 'bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700'
+                    : 'bg-slate-50 border-slate-200 text-slate-800 hover:bg-slate-100'
+                }`}
                 title="استوديو فيديو 15 ثانية بالدارجة"
               >
-                <Video className="w-3 h-3 shrink-0" />
-                <span>فيديو 15ثا</span>
+                <Video className="w-3.5 h-3.5 text-rose-500 shrink-0" />
+                <span className="hidden sm:inline">فيديو 15ثا</span>
               </button>
             )}
-            <button
-              type="button"
-              onClick={() => {
-                if (onOpenFacebookBot) {
-                  onOpenFacebookBot();
-                } else {
-                  setActiveTab('fb_bot');
-                }
-              }}
-              className="h-7 px-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-black text-[10px] flex items-center gap-1 cursor-pointer shadow-xs border border-white/25"
-              title="فتح بوت فيسبوك الحقيقي 100%"
-            >
-              <span>📘 فيسبوك</span>
-            </button>
             {onOpenGithubVercel && (
               <button
                 type="button"
                 onClick={onOpenGithubVercel}
-                className="h-7 px-2 rounded-lg bg-amber-400 hover:bg-amber-300 text-black font-black text-[10px] flex items-center gap-1 cursor-pointer"
+                className={`h-8 px-2.5 rounded-lg border text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap ${
+                  isDark
+                    ? 'bg-slate-800 border-slate-700 text-amber-300 hover:bg-slate-700'
+                    : 'bg-slate-50 border-slate-200 text-slate-900 hover:bg-slate-100'
+                }`}
                 title="مزامنة Vercel و GitHub"
               >
-                <span>▲ Vercel</span>
+                <span>Vercel</span>
               </button>
             )}
             <button
@@ -1495,7 +1606,7 @@ https://www.facebook.com/share/1CCuf6aCuD/
                   onClose();
                 }
               }}
-              className="h-7 px-2 rounded-lg bg-red-600 hover:bg-red-700 text-white font-black text-[10px] flex items-center gap-1 cursor-pointer shadow-xs"
+              className="h-8 px-2.5 rounded-lg bg-red-600 hover:bg-red-700 text-white font-bold text-[11px] inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
               title="قفل لوحة الإدارة"
             >
               <Lock className="w-3 h-3" />
@@ -1504,332 +1615,152 @@ https://www.facebook.com/share/1CCuf6aCuD/
             <button
               type="button"
               onClick={handleCloseModal}
-              className="w-7 h-7 rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center text-white cursor-pointer shrink-0"
+              className={`w-8 h-8 rounded-lg border flex items-center justify-center cursor-pointer shrink-0 ${
+                isDark
+                  ? 'border-slate-700 text-slate-300 hover:bg-slate-800'
+                  : 'border-slate-200 text-slate-600 hover:bg-slate-100'
+              }`}
+              title="إغلاق"
             >
               <X className="w-4 h-4" />
             </button>
           </div>
-        </div>
-
-        {/* Live Online Connection Indicator & Last Sync Time (Accurate to the Second) */}
-        <div
-          id="kdz-admin-live-sync-bar"
-          className={`px-3 py-1.5 border-b flex flex-wrap items-center justify-between gap-2 text-[11px] font-black shrink-0 ${
-            isDark
-              ? 'bg-emerald-950/60 border-emerald-800/60 text-emerald-200'
-              : 'bg-emerald-50 border-emerald-200 text-emerald-950'
-          }`}
-        >
-          <div className="flex items-center gap-1.5">
-            <span className="relative flex h-2.5 w-2.5 shrink-0">
-              {isBrowserOnline && (
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
-              )}
-              <span
-                className={`relative inline-flex rounded-full h-2.5 w-2.5 ${
-                  isBrowserOnline ? 'bg-emerald-500' : 'bg-red-500'
-                }`}
-              />
-            </span>
-            <span className={isBrowserOnline ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-600 dark:text-red-400'}>
-              {isBrowserOnline ? 'متصل أونلاين (Online)' : 'غير متصل (Offline)'}
-            </span>
-            <span className="opacity-40">•</span>
-            <span className="inline-flex items-center gap-1">
-              <span>آخر تحديث:</span>
-              <span
-                dir="ltr"
-                className={`font-mono px-1.5 py-0.5 rounded-md text-[10px] border ${
-                  isDark
-                    ? 'bg-gray-900 border-emerald-700/60 text-emerald-300'
-                    : 'bg-white border-emerald-300 text-emerald-800'
-                }`}
-              >
-                {exactSyncClockStr}
-              </span>
-              <span className="text-[10px] text-amber-600 dark:text-amber-400">
-                ({elapsedSyncLabelAr})
-              </span>
-            </span>
-          </div>
-
-          <button
-            type="button"
-            onClick={async () => {
-              setIsManualSyncing(true);
-              try {
-                await fetch(`${FIRESTORE_ADMIN_REST_URL}:runQuery?key=${FIRESTORE_ADMIN_API_KEY}`, {
-                  method: 'POST',
-                  headers: { 'Content-Type': 'application/json' },
-                  body: JSON.stringify({
-                    structuredQuery: {
-                      from: [{ collectionId: 'requests' }]
-                    }
-                  })
-                });
-              } catch {
-                // ignore
-              }
-              const syncedNow = Date.now();
-              if (typeof window !== 'undefined') {
-                (window as any).__KDZ_LAST_SYNC_TS__ = syncedNow;
-              }
-              setLastSyncTs(syncedNow);
-              setNowTickTs(syncedNow);
-              setIsManualSyncing(false);
-              showNotice(`✅ تم تحديث ومزامنة البيانات الحية بنجاح (${new Date(syncedNow).toTimeString().slice(0, 8)})`);
-            }}
-            className={`px-2 py-0.5 rounded-lg text-[10px] font-black flex items-center gap-1 border cursor-pointer transition active:scale-95 ${
-              isDark
-                ? 'bg-emerald-800/60 hover:bg-emerald-700/70 border-emerald-600 text-white'
-                : 'bg-emerald-600 hover:bg-emerald-700 border-emerald-700 text-white'
-            }`}
-          >
-            <RefreshCw className={`w-3 h-3 ${isManualSyncing ? 'animate-spin' : ''}`} />
-            <span>تحديث الآن</span>
-          </button>
-        </div>
+        </header>
 
         {/* Live Feedback Banner inside Modal */}
         {statusBanner && (
-          <div className="px-3 py-1.5 bg-emerald-600 text-white text-xs font-black flex items-center justify-between animate-in fade-in duration-150 shrink-0">
-            <div className="flex items-center gap-1.5 min-w-0">
-              <CheckCircle className="w-3.5 h-3.5 shrink-0" />
+          <div className="px-4 py-2 bg-emerald-600 text-white text-xs font-bold flex items-center justify-between gap-2 shrink-0">
+            <div className="flex items-center gap-2 min-w-0">
+              <CheckCircle className="w-4 h-4 shrink-0" />
               <span className="truncate">{statusBanner}</span>
             </div>
-            <button type="button" onClick={() => setStatusBanner(null)} className="text-white/80 hover:text-white text-xs shrink-0">
+            <button
+              type="button"
+              onClick={() => setStatusBanner(null)}
+              className="text-white/80 hover:text-white text-xs cursor-pointer shrink-0"
+            >
               ✕
             </button>
           </div>
         )}
 
-        {/* Clickable Quick Summary Bar (4 Cards) */}
-        <div className={`px-2.5 py-1.5 border-b grid grid-cols-4 gap-1 text-center shrink-0 ${
-          isDark ? 'bg-[#0c0f1a] border-gray-800' : 'bg-emerald-50/70 border-gray-200'
-        }`}>
-          <button
-            type="button"
-            onClick={() => setActiveTab('recharges')}
-            className="p-1 rounded-xl bg-amber-500/10 border border-amber-500/30 hover:bg-amber-500/20 cursor-pointer transition text-center"
-          >
-            <div className="text-[9px] font-bold opacity-85 truncate">النقاط</div>
-            <div className="text-[11px] font-black text-amber-500">{points} ن</div>
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('recharges')}
-            className="p-1 rounded-xl bg-emerald-500/10 border border-emerald-500/30 hover:bg-emerald-500/20 cursor-pointer transition text-center"
-          >
-            <div className="text-[9px] font-bold opacity-85 truncate">الوصولات</div>
-            <div className="text-[11px] font-black text-emerald-500">{pendingRechargesCount} وصل</div>
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('craftsmen')}
-            className="p-1 rounded-xl bg-sky-500/10 border border-sky-500/30 hover:bg-sky-500/20 cursor-pointer transition text-center"
-          >
-            <div className="text-[9px] font-bold opacity-85 truncate">الحرفيون</div>
-            <div className="text-[11px] font-black text-sky-500">{craftsmen.length} حرفي</div>
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('settings')}
-            className="p-1 rounded-xl bg-purple-500/15 border border-purple-500/40 hover:bg-purple-500/25 cursor-pointer transition text-center"
-          >
-            <div className="text-[9px] font-black text-purple-600 dark:text-purple-300 truncate">الإعدادات</div>
-            <div className="text-[11px] font-black text-purple-700 dark:text-purple-200">⚙️ CCP والسر</div>
-          </button>
-        </div>
-
-        {/* Dedicated Prominent Buttons: Connected Customers & Craftsmen + 15s Darija Promo Video Studio */}
-        <div
-          className={`px-2.5 py-1.5 border-b shrink-0 grid grid-cols-1 ${
-            onOpenPromoModal ? 'sm:grid-cols-3' : ''
-          } gap-1.5 ${
-            isDark ? 'bg-[#101524] border-gray-800' : 'bg-white border-gray-200'
+        {/* Mobile Compact Horizontal Nav Strip */}
+        <nav
+          className={`md:hidden flex items-center gap-1.5 overflow-x-auto no-scrollbar px-3 py-2 border-b shrink-0 ${
+            isDark ? 'bg-slate-950 border-slate-800' : 'bg-slate-50 border-slate-200'
           }`}
         >
-          <button
-            type="button"
-            onClick={() => setActiveTab('connections')}
-            className={`${
-              onOpenPromoModal ? 'sm:col-span-2' : 'w-full'
-            } min-h-[42px] px-3 py-1.5 rounded-2xl border font-black text-xs flex items-center justify-between gap-2 cursor-pointer transition active:scale-[0.99] shadow-xs ${
-              activeTab === 'connections'
-                ? 'bg-gradient-to-r from-emerald-600 via-teal-600 to-sky-600 text-white border-emerald-500 ring-2 ring-amber-400'
-                : isDark
-                ? 'bg-gradient-to-r from-emerald-950/90 to-sky-950/80 border-emerald-500/50 text-white hover:border-emerald-400'
-                : 'bg-gradient-to-r from-emerald-50 via-teal-50 to-sky-50 border-emerald-500 text-emerald-950 hover:bg-emerald-100'
+          {allNavItems.map((item) => {
+            const active = activeTab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setActiveTab(item.id)}
+                className={`whitespace-nowrap shrink-0 px-3 py-1.5 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 border cursor-pointer transition ${
+                  active
+                    ? 'bg-emerald-600 text-white border-emerald-600'
+                    : isDark
+                    ? 'bg-slate-900 border-slate-800 text-slate-300'
+                    : 'bg-white border-slate-200 text-slate-700'
+                }`}
+              >
+                {item.icon}
+                <span>{item.label}</span>
+                {typeof item.count !== 'undefined' && (
+                  <span className="font-mono tabular-nums text-[11px] opacity-80">
+                    {item.count}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </nav>
+
+        {/* Workspace Body: Desktop Sidebar + Main Content */}
+        <div className="flex-1 flex flex-col md:flex-row min-h-0 overflow-hidden">
+          {/* Desktop Organized Sidebar */}
+          <aside
+            className={`hidden md:flex md:w-60 shrink-0 flex-col justify-between border-l overflow-y-auto p-3 gap-4 ${
+              isDark ? 'bg-slate-950/70 border-slate-800' : 'bg-slate-50/80 border-slate-200'
             }`}
           >
-            <span className="flex items-center gap-2 min-w-0">
-              <Handshake className="w-4 h-4 shrink-0" />
-              <span className="truncate">
-                الزبائن والحرفيون المتصلون والحوار والتدخل ({connectedRequestsCount})
-              </span>
-            </span>
-            <span className="flex items-center gap-1 shrink-0 text-[10px]">
-              <span className="px-1.5 py-0.5 rounded-md bg-emerald-600 text-white">
-                متفاهمين {agreedConnectionsCount}
-              </span>
-              <span className="px-1.5 py-0.5 rounded-md bg-red-600 text-white">
-                غير متفاهمين {disagreedConnectionsCount}
-              </span>
-            </span>
-          </button>
+            <div className="space-y-4">
+              {navGroups.map((group) => (
+                <div key={group.groupTitle} className="space-y-1">
+                  <div
+                    className={`px-2.5 py-1 text-[11px] font-bold ${
+                      isDark ? 'text-slate-400' : 'text-slate-500'
+                    }`}
+                  >
+                    {group.groupTitle}
+                  </div>
+                  <div className="space-y-0.5">
+                    {group.items.map((item) => {
+                      const active = activeTab === item.id;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => setActiveTab(item.id)}
+                          className={`w-full px-2.5 py-2 rounded-lg text-xs font-bold flex items-center justify-between gap-2 cursor-pointer transition whitespace-nowrap ${
+                            active
+                              ? 'bg-emerald-600 text-white'
+                              : isDark
+                              ? 'text-slate-300 hover:bg-slate-800/70 hover:text-white'
+                              : 'text-slate-700 hover:bg-slate-200/60 hover:text-slate-950'
+                          }`}
+                        >
+                          <span className="flex items-center gap-2 min-w-0 truncate">
+                            {item.icon}
+                            <span className="truncate">{item.label}</span>
+                          </span>
+                          {typeof item.count !== 'undefined' && (
+                            <span
+                              className={`font-mono tabular-nums text-[11px] shrink-0 ${
+                                active ? 'text-white/90' : 'opacity-65'
+                              }`}
+                            >
+                              {item.count}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+            </div>
 
-          {onOpenPromoModal && (
-            <button
-              type="button"
-              onClick={onOpenPromoModal}
-              className="min-h-[42px] px-3 py-1.5 rounded-2xl border font-black text-xs flex items-center justify-center gap-2 cursor-pointer transition active:scale-[0.99] shadow-xs bg-gradient-to-r from-rose-600 via-amber-500 to-emerald-600 hover:brightness-110 text-white border-rose-400"
+            {/* Quiet Unboxed Communication & Points Summary */}
+            <div
+              className={`pt-3 border-t text-[11px] space-y-1.5 px-1 ${
+                isDark ? 'border-slate-800 text-slate-400' : 'border-slate-200 text-slate-600'
+              }`}
             >
-              <Video className="w-4 h-4 shrink-0" />
-              <span className="truncate">فيديو 15ثا بالدارجة (سكريبت + تحميل)</span>
-            </button>
-          )}
-        </div>
+              <div className="flex items-center justify-between">
+                <span>اتفاقات مؤكدة</span>
+                <span className="font-mono tabular-nums font-bold text-emerald-600 dark:text-emerald-400">
+                  {agreedConnectionsCount}
+                </span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span>بانتظار حرفي</span>
+                <span className="font-mono tabular-nums font-bold text-amber-600 dark:text-amber-400">
+                  {unassignedRequestsCount}
+                </span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span>رصيد المنصة</span>
+                <span className="font-mono tabular-nums font-bold text-slate-900 dark:text-white">
+                  {points} ن
+                </span>
+              </div>
+            </div>
+          </aside>
 
-        {/* ALL 8 TABS VISIBLE AT ONCE IN A 2x4 GRID (Nothing Hidden Off-Screen!) */}
-        <div className={`p-2 border-b grid grid-cols-2 sm:grid-cols-4 gap-1.5 shrink-0 ${
-          isDark ? 'bg-gray-900 border-gray-800' : 'bg-gray-100 border-gray-300'
-        }`}>
-          <button
-            type="button"
-            onClick={() => setActiveTab('settings')}
-            className={`px-2 py-1.5 rounded-xl text-[11px] font-black transition flex items-center justify-center gap-1 cursor-pointer ${
-              activeTab === 'settings'
-                ? 'bg-emerald-600 text-white shadow-xs ring-2 ring-amber-400'
-                : isDark
-                ? 'bg-gray-800 text-amber-300 border border-amber-500/40 hover:bg-gray-700'
-                : 'bg-white text-black border border-emerald-400 hover:bg-emerald-50'
-            }`}
-          >
-            <Bell className="w-3.5 h-3.5 shrink-0" />
-            <span className="truncate">⚙️ الإعدادات والـ CCP</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab('recharges')}
-            className={`px-2 py-1.5 rounded-xl text-[11px] font-black transition flex items-center justify-center gap-1 cursor-pointer ${
-              activeTab === 'recharges'
-                ? 'bg-emerald-600 text-white shadow-xs'
-                : isDark
-                ? 'bg-gray-800 text-gray-200 hover:bg-gray-700'
-                : 'bg-white text-black border border-gray-300 hover:bg-gray-200'
-            }`}
-          >
-            <Coins className="w-3.5 h-3.5 shrink-0" />
-            <span className="truncate">💰 الشحن والنقاط ({pendingRechargesCount})</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab('craftsmen')}
-            className={`px-2 py-1.5 rounded-xl text-[11px] font-black transition flex items-center justify-center gap-1 cursor-pointer ${
-              activeTab === 'craftsmen'
-                ? 'bg-emerald-600 text-white shadow-xs'
-                : isDark
-                ? 'bg-gray-800 text-gray-200 hover:bg-gray-700'
-                : 'bg-white text-black border border-gray-300 hover:bg-gray-200'
-            }`}
-          >
-            <Users className="w-3.5 h-3.5 shrink-0" />
-            <span className="truncate">👷 الحرفيون ({craftsmen.length})</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab('requests')}
-            className={`px-2 py-1.5 rounded-xl text-[11px] font-black transition flex items-center justify-center gap-1 cursor-pointer ${
-              activeTab === 'requests'
-                ? 'bg-emerald-600 text-white shadow-xs'
-                : isDark
-                ? 'bg-gray-800 text-gray-200 hover:bg-gray-700'
-                : 'bg-white text-black border border-gray-300 hover:bg-gray-200'
-            }`}
-          >
-            <FileText className="w-3.5 h-3.5 shrink-0" />
-            <span className="truncate">📋 الطلبات ({requests.length})</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab('chats')}
-            className={`px-2 py-1.5 rounded-xl text-[11px] font-black transition flex items-center justify-center gap-1 cursor-pointer ${
-              activeTab === 'chats'
-                ? 'bg-emerald-600 text-white shadow-xs'
-                : isDark
-                ? 'bg-gray-800 text-gray-200 hover:bg-gray-700'
-                : 'bg-white text-black border border-gray-300 hover:bg-gray-200'
-            }`}
-          >
-            <MessageCircle className="w-3.5 h-3.5 shrink-0" />
-            <span className="truncate">💬 شات الحرفيين ({chatThreads.length})</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab('complaints')}
-            className={`px-2 py-1.5 rounded-xl text-[11px] font-black transition flex items-center justify-center gap-1 cursor-pointer ${
-              activeTab === 'complaints'
-                ? 'bg-emerald-600 text-white shadow-xs'
-                : isDark
-                ? 'bg-gray-800 text-gray-200 hover:bg-gray-700'
-                : 'bg-white text-black border border-gray-300 hover:bg-gray-200'
-            }`}
-          >
-            <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-            <span className="truncate">🛡️ الشكاوى ({complaints.length})</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab('bot')}
-            className={`px-2 py-1.5 rounded-xl text-[11px] font-black transition flex items-center justify-center gap-1 cursor-pointer ${
-              activeTab === 'bot'
-                ? 'bg-gradient-to-r from-emerald-600 to-teal-600 text-white shadow-xs'
-                : isDark
-                ? 'bg-gray-800 text-gray-200 hover:bg-gray-700'
-                : 'bg-white text-black border border-gray-300 hover:bg-gray-200'
-            }`}
-          >
-            <Bot className="w-3.5 h-3.5 shrink-0" />
-            <span className="truncate">🤖 البوت والصلاحيات</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab('fb_bot')}
-            className={`px-2 py-1.5 rounded-xl text-[11px] font-black transition flex items-center justify-center gap-1 cursor-pointer ${
-              activeTab === 'fb_bot'
-                ? 'bg-gradient-to-r from-blue-600 via-purple-600 to-pink-600 text-white shadow-sm'
-                : 'bg-blue-600/15 text-blue-700 dark:text-blue-300 border border-blue-500/40 hover:bg-blue-600/25'
-            }`}
-          >
-            <Megaphone className="w-3.5 h-3.5 shrink-0" />
-            <span className="truncate">📘 بوت فيسبوك 100%</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab('connections')}
-            className={`col-span-2 sm:col-span-4 px-2 py-1.5 rounded-xl text-[11px] font-black transition flex items-center justify-center gap-1.5 cursor-pointer ${
-              activeTab === 'connections'
-                ? 'bg-emerald-600 text-white shadow-xs ring-2 ring-amber-400'
-                : isDark
-                ? 'bg-emerald-950/70 text-emerald-300 border border-emerald-500/40 hover:bg-emerald-900/60'
-                : 'bg-emerald-50 text-emerald-950 border border-emerald-400 hover:bg-emerald-100'
-            }`}
-          >
-            <Handshake className="w-3.5 h-3.5 shrink-0" />
-            <span className="truncate">🤝 تواصل الزبائن والحرفيين والحوار والتدخل ({connectedRequestsCount})</span>
-          </button>
-        </div>
-
-        {/* Tab Content */}
-        <div className="flex-1 overflow-y-auto overflow-x-hidden p-3 sm:p-4 space-y-3.5">
+          {/* Main Tab Content */}
+          <div className="flex-1 overflow-y-auto overflow-x-hidden p-3 sm:p-4 space-y-3.5 min-w-0">
           {activeTab === 'connections' && (
             <AdminConnectionsPanel
               requests={requests}
@@ -3818,27 +3749,27 @@ https://www.facebook.com/share/1CCuf6aCuD/
 
           {/* TAB 3: CRAFTSMAN CHATS */}
           {activeTab === 'chats' && (
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-3 h-[460px]">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3 md:h-[520px]">
               {/* Threads list */}
-              <div className={`rounded-2xl border p-2 space-y-1.5 overflow-y-auto ${
-                isDark ? 'bg-gray-800/40 border-gray-700' : 'bg-gray-50 border-gray-300'
+              <div className={`rounded-xl border p-2 space-y-1.5 overflow-y-auto max-h-48 md:max-h-none ${
+                isDark ? 'bg-slate-900/60 border-slate-800' : 'bg-slate-50 border-slate-200'
               }`}>
                 {chatThreads.map((thread) => (
                   <button
                     key={thread.id}
                     type="button"
                     onClick={() => setSelectedThreadId(thread.id)}
-                    className={`w-full text-right p-2.5 rounded-xl border transition cursor-pointer ${
+                    className={`w-full text-right p-2.5 rounded-lg border transition cursor-pointer ${
                       selectedThreadId === thread.id
                         ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
                         : isDark
-                        ? 'bg-gray-800 border-gray-700 text-white hover:bg-gray-700'
-                        : 'bg-white border-gray-300 text-black hover:bg-gray-100 shadow-xs'
+                        ? 'bg-slate-900 border-slate-800 text-white hover:bg-slate-800'
+                        : 'bg-white border-slate-200 text-black hover:bg-slate-100'
                     }`}
                   >
-                    <div className="font-black text-xs">{thread.craftsmanName}</div>
-                    <div className="text-[10px] font-bold opacity-90">{thread.craft} • {thread.phone}</div>
-                    <div className="text-[9px] font-medium opacity-80 mt-1 truncate">
+                    <div className="font-bold text-xs">{thread.craftsmanName}</div>
+                    <div className="text-[11px] opacity-85 font-mono tabular-nums">{thread.craft} · {thread.phone}</div>
+                    <div className="text-[11px] opacity-75 mt-1 truncate">
                       {thread.messages[thread.messages.length - 1]?.text}
                     </div>
                   </button>
@@ -3846,8 +3777,8 @@ https://www.facebook.com/share/1CCuf6aCuD/
               </div>
 
               {/* Chat View */}
-              <div className={`col-span-2 rounded-2xl border flex flex-col overflow-hidden ${
-                isDark ? 'bg-gray-800/30 border-gray-700' : 'bg-white border-gray-300'
+              <div className={`md:col-span-2 rounded-xl border flex flex-col overflow-hidden min-h-[320px] ${
+                isDark ? 'bg-slate-900/50 border-slate-800' : 'bg-white border-slate-200'
               }`}>
                 {currentThread ? (
                   <>
@@ -4571,6 +4502,7 @@ https://www.facebook.com/share/1CCuf6aCuD/
               </div>
             </div>
           )}
+          </div>
         </div>
       </div>
     </div>
