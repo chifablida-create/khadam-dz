@@ -60,10 +60,11 @@ export interface CraftsmanUser {
   experience?: string;
   isVerified?: boolean;
   isVip?: boolean;
-  status?: 'active' | 'suspended';
+  status?: 'active' | 'suspended' | 'archived';
   points?: number;
   workPhotos?: CraftsmanWorkPhoto[];
   portfolioUpdatedAt?: number;
+  adminMessages?: ChatMessage[];
 }
 
 export interface RatingItem {
@@ -173,6 +174,9 @@ export interface BroadcastNotification {
   message: string;
   targetCraft?: string;
   targetWilaya?: string;
+  targetCraftsmanId?: string;
+  targetCraftsmanName?: string;
+  targetCraftsmanPhone?: string;
   sentAt: number;
   recipientCount: number;
   type?: 'announcement' | 'urgent_request' | 'promo' | 'system';

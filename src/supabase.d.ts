@@ -1,5 +1,5 @@
 import { SupabaseClient } from '@supabase/supabase-js';
-import { RequestItem, CraftsmanUser } from './types';
+import { RequestItem, CraftsmanUser, ChatMessage } from './types';
 
 export declare const isSupabaseConfigured: boolean;
 export declare const supabase: SupabaseClient;
@@ -8,11 +8,16 @@ export type CraftsmanWithReveals = CraftsmanUser & {
   revealedPhones?: string[];
 };
 
+export declare function isRequestDeleted(reqOrId: RequestItem | Record<string, any> | string | null | undefined): boolean;
+export declare function isCraftsmanDeleted(craftsmanOrId: CraftsmanUser | Record<string, any> | string | null | undefined): boolean;
+export declare function clearCraftsmanDeletedFlag(craftsmanOrId: CraftsmanUser | Record<string, any> | string | null | undefined): void;
+export declare function mergeAdminMessagesLists(a?: ChatMessage[] | null, b?: ChatMessage[] | null): ChatMessage[];
 export declare function sortRequestsNewestFirst(list: RequestItem[]): RequestItem[];
 export declare function resolveCanonicalRequestTimestamp(rawId: string, fallbackTs?: number): number;
 export declare function normalizeCraftLabel(rawCraft?: string | null): string;
 export declare function isCraftsmanAdInCustomerFeed(item: Record<string, any> | null | undefined): boolean;
 export declare function normalizeDzCraftsmanPhone(raw?: string | null): string;
+export declare function buildDzPhoneVariants(rawPhone?: string | null): string[];
 export declare function deduplicateCraftsmenByPhone(list: CraftsmanWithReveals[]): CraftsmanWithReveals[];
 export declare function mapDemandeRowToRequestItem(row: Record<string, any>): RequestItem | null;
 export declare function mapRequestItemToDemandePayload(req: RequestItem): {
@@ -46,21 +51,23 @@ export declare function mapCraftsmanUserToArtisanPayload(
   is_active: boolean;
 };
 
-export declare function fetchPointsFromSupabase(): Promise<Record<string, number>>;
+export declare function fetchPointsFromSupabase(maxPages?: number): Promise<Record<string, number>>;
 export declare function savePointsToSupabase(
   idOrCraftsman: CraftsmanUser | string,
   pointsValue: number
-): Promise<{ id: string; points: number }>;
+): Promise<{ id: string; points: number; savedOk?: boolean }>;
 
-export declare function fetchDemandesFromSupabase(): Promise<RequestItem[] | null>;
+export declare function fetchDemandesFromSupabase(maxPages?: number): Promise<RequestItem[] | null>;
 export declare function saveDemandeToSupabase(req: RequestItem): Promise<RequestItem | null>;
 export declare function deleteDemandeFromSupabase(reqOrId: RequestItem | string): Promise<void>;
 
-export declare function fetchArtisansFromSupabase(): Promise<CraftsmanWithReveals[] | null>;
+export declare function fetchArtisansFromSupabase(maxPages?: number): Promise<CraftsmanWithReveals[] | null>;
+export declare function fetchArtisanByPhoneFromSupabase(rawPhone: string): Promise<CraftsmanWithReveals | null>;
 export declare function saveArtisanToSupabase(
   craftsman: CraftsmanUser,
   revealedPhonesList?: string[]
 ): Promise<CraftsmanWithReveals | null>;
+export declare function deleteArtisanFromSupabase(craftsmanOrId: CraftsmanUser | string): Promise<void>;
 export declare function syncCraftsmanPointsToSupabase(
   craftsman: CraftsmanUser,
   nextPoints: number,

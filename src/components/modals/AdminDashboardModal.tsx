@@ -127,8 +127,12 @@ async function saveCraftsmanDirectToFirestoreRest(c: CraftsmanUser): Promise<voi
     const craftStr = String(c.craft || 'بلومبي').trim().slice(0, 80) || 'بلومبي';
     const wilayaStr = String(c.wilaya || '09 البليدة').trim().slice(0, 80) || '09 البليدة';
     const phoneStr = String(c.phone || '0550000000').trim().slice(0, 40);
-    const statusStr = c.status === 'suspended' ? 'suspended' : 'active';
+    const statusStr =
+      c.status === 'suspended' ? 'suspended' : c.status === 'archived' ? 'archived' : 'active';
     const avgNum = Math.min(5, Math.max(0, Number(c.baseAvg || 4.8)));
+    const adminMessagesJsonStr = Array.isArray(c.adminMessages) && c.adminMessages.length > 0
+      ? JSON.stringify(c.adminMessages.slice(-40)).slice(0, 14900)
+      : '';
     await fetch(`${FIRESTORE_ADMIN_REST_URL}/craftsmen/${encodeURIComponent(docId)}?key=${FIRESTORE_ADMIN_API_KEY}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
@@ -147,7 +151,8 @@ async function saveCraftsmanDirectToFirestoreRest(c: CraftsmanUser): Promise<voi
           status: { stringValue: statusStr },
           points: { integerValue: String(Math.max(0, Math.floor(Number(c.points ?? 50)))) },
           bio: { stringValue: String(c.bio || '').slice(0, 300) },
-          experience: { stringValue: String(c.experience || '').slice(0, 120) }
+          experience: { stringValue: String(c.experience || '').slice(0, 120) },
+          ...(adminMessagesJsonStr ? { adminMessagesJson: { stringValue: adminMessagesJsonStr } } : {})
         }
       })
     });
@@ -377,7 +382,12 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
   const [newCWilaya, setNewCWilaya] = useState('16 الجزائر');
   const [newCPhone, setNewCPhone] = useState('0661 22 33 44');
 
-  // Push Notifications state inside Settings
+  // Push Notifications & Direct Craftsman Messaging state inside Settings
+  const [notifRecipientMode, setNotifRecipientMode] = useState<'all' | 'single'>('all');
+  const [settingsCraftsmanSearch, setSettingsCraftsmanSearch] = useState<string>('');
+  const [selectedSettingsCraftsmanId, setSelectedSettingsCraftsmanId] = useState<string>('');
+  const [chatCraftsmanSearch, setChatCraftsmanSearch] = useState<string>('');
+  const [requestSearchQuery, setRequestSearchQuery] = useState<string>('');
   const [notifTitle, setNotifTitle] = useState('⚡ طلبات جديدة متاحة الآن في ولايتك!');
   const [notifMessage, setNotifMessage] = useState('تتوفر الآن طلبات صيانة وخدمات عاجلة بحاجة لحرفيين معتمدين. سارع بتفقد قائمة الطلبات وكشف الأرقام للتواصل الفوري.');
   const [notifTargetCraft, setNotifTargetCraft] = useState('الكل');
@@ -505,7 +515,28 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
     }, 4000);
   };
 
-  const currentThread = chatThreads.find((t) => t.id === selectedThreadId) || chatThreads[0];
+  const resolvedThreadId = selectedThreadId || chatThreads[0]?.id || '';
+  const matchedCraftsmanForChat = craftsmen.find(
+    (c) => `thread_${c.id}` === resolvedThreadId || c.id === resolvedThreadId
+  );
+  const currentThread: ChatThread | undefined =
+    chatThreads.find(
+      (t) =>
+        t.id === resolvedThreadId ||
+        t.craftsmanId === resolvedThreadId ||
+        `thread_${t.craftsmanId}` === resolvedThreadId
+    ) ||
+    (matchedCraftsmanForChat
+      ? {
+          id: `thread_${matchedCraftsmanForChat.id}`,
+          craftsmanId: matchedCraftsmanForChat.id,
+          craftsmanName: matchedCraftsmanForChat.name,
+          craft: matchedCraftsmanForChat.craft,
+          phone: matchedCraftsmanForChat.phone,
+          messages: matchedCraftsmanForChat.adminMessages || []
+        }
+      : undefined) ||
+    chatThreads[0];
   const pendingRechargesCount = pendingRecharges.filter((p) => p.status === 'pending').length;
 
   // Normalize Algerian phone numbers for flexible search (e.g. "0550 11 22 33" == "0550112233")
@@ -527,16 +558,65 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
     return typeof c.points === 'number' ? c.points : 250;
   };
 
-  // Filter craftsmen by phone number (or name/craft)
+  // Filter craftsmen by phone number (or name/craft/wilaya)
   const normalizedQuery = normalizePhone(phoneSearchQuery);
   const filteredCraftsmenByPhone = craftsmen.filter((c) => {
-    if (!phoneSearchQuery.trim()) return true;
+    const q = phoneSearchQuery.trim().toLowerCase();
+    if (!q) return true;
     const normCPhone = normalizePhone(c.phone);
     return (
       normCPhone.includes(normalizedQuery) ||
       c.phone.includes(phoneSearchQuery.trim()) ||
-      c.name.toLowerCase().includes(phoneSearchQuery.trim().toLowerCase()) ||
-      c.craft.includes(phoneSearchQuery.trim())
+      c.name.toLowerCase().includes(q) ||
+      c.craft.toLowerCase().includes(q) ||
+      String(c.wilaya || '').toLowerCase().includes(q)
+    );
+  });
+
+  // Filter craftsmen inside Settings Direct Messaging selector
+  const normalizedSettingsQuery = normalizePhone(settingsCraftsmanSearch);
+  const filteredSettingsCraftsmen = craftsmen.filter((c) => {
+    const q = settingsCraftsmanSearch.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      normalizePhone(c.phone).includes(normalizedSettingsQuery) ||
+      c.phone.includes(settingsCraftsmanSearch.trim()) ||
+      c.name.toLowerCase().includes(q) ||
+      c.craft.toLowerCase().includes(q) ||
+      String(c.wilaya || '').toLowerCase().includes(q)
+    );
+  });
+  const selectedSettingsCraftsman: CraftsmanUser | null =
+    filteredSettingsCraftsmen.find((c) => c.id === selectedSettingsCraftsmanId) ||
+    filteredSettingsCraftsmen[0] ||
+    null;
+
+  // Filter craftsmen inside Chats Tab
+  const normalizedChatQuery = normalizePhone(chatCraftsmanSearch);
+  const filteredChatCraftsmen = craftsmen.filter((c) => {
+    const q = chatCraftsmanSearch.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      normalizePhone(c.phone).includes(normalizedChatQuery) ||
+      c.phone.includes(chatCraftsmanSearch.trim()) ||
+      c.name.toLowerCase().includes(q) ||
+      c.craft.toLowerCase().includes(q) ||
+      String(c.wilaya || '').toLowerCase().includes(q)
+    );
+  });
+
+  // Filter customer requests in Requests Tab
+  const normalizedReqQuery = normalizePhone(requestSearchQuery);
+  const filteredRequestsAdmin = requests.filter((r) => {
+    const q = requestSearchQuery.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      normalizePhone(r.phone).includes(normalizedReqQuery) ||
+      r.phone.includes(requestSearchQuery.trim()) ||
+      String(r.title || '').toLowerCase().includes(q) ||
+      String(r.desc || '').toLowerCase().includes(q) ||
+      String(r.craft || '').toLowerCase().includes(q) ||
+      String(r.wilaya || '').toLowerCase().includes(q)
     );
   });
 
@@ -631,11 +711,16 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
   };
 
   // Calculate recipients count for notification
-  const estimatedRecipients = craftsmen.filter((c) => {
-    if (notifTargetCraft !== 'الكل' && c.craft !== notifTargetCraft) return false;
-    if (notifTargetWilaya !== 'الكل' && c.wilaya && !c.wilaya.includes(notifTargetWilaya.replace(/^\d+\s*/, ''))) return false;
-    return true;
-  }).length || craftsmen.length;
+  const estimatedRecipients =
+    notifRecipientMode === 'single'
+      ? selectedSettingsCraftsman
+        ? 1
+        : 0
+      : craftsmen.filter((c) => {
+          if (notifTargetCraft !== 'الكل' && c.craft !== notifTargetCraft) return false;
+          if (notifTargetWilaya !== 'الكل' && c.wilaya && !c.wilaya.includes(notifTargetWilaya.replace(/^\d+\s*/, ''))) return false;
+          return true;
+        }).length || craftsmen.length;
 
   const toggleBotPermission = (key: keyof PlatformSettings, label: string) => {
     const currentVal = settings[key] !== false;
@@ -1169,19 +1254,37 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
       return;
     }
 
+    if (notifRecipientMode === 'single' && !selectedSettingsCraftsman) {
+      showNotice('⚠️ يرجى البحث عن الحرفي واختياره أولاً قبل الإرسال.');
+      return;
+    }
+
+    const targetSingle = notifRecipientMode === 'single' ? selectedSettingsCraftsman : null;
+
     const newBroadcast: BroadcastNotification = {
       id: `bc_${Date.now()}`,
       title: notifTitle.trim(),
       message: notifMessage.trim(),
-      targetCraft: notifTargetCraft,
-      targetWilaya: notifTargetWilaya,
+      targetCraft: targetSingle ? targetSingle.craft : notifTargetCraft,
+      targetWilaya: targetSingle ? targetSingle.wilaya || '16 الجزائر' : notifTargetWilaya,
+      ...(targetSingle
+        ? {
+            targetCraftsmanId: targetSingle.id,
+            targetCraftsmanName: targetSingle.name,
+            targetCraftsmanPhone: targetSingle.phone
+          }
+        : {}),
       sentAt: Date.now(),
       recipientCount: estimatedRecipients,
       type: notifType
     };
 
     onSendBroadcast(newBroadcast);
-    showNotice(`📢 تم بث الإشعار الفوري بنجاح إلى ${estimatedRecipients} حرفي مسجل!`);
+    if (targetSingle) {
+      showNotice(`💬 تم إرسال رسالتك إلى الحرفي (${targetSingle.name}) وحفظها في الشات!`);
+    } else {
+      showNotice(`📢 تم بث الإشعار الفوري بنجاح إلى ${estimatedRecipients} حرفي مسجل!`);
+    }
   };
 
   const applyTemplate = (title: string, msg: string, type: 'announcement' | 'urgent_request' | 'promo' | 'system') => {
@@ -3733,8 +3836,20 @@ https://www.facebook.com/share/1CCuf6aCuD/
                         <button
                           type="button"
                           onClick={() => {
+                            setSelectedThreadId(`thread_${c.id}`);
+                            setActiveTab('chats');
+                          }}
+                          className="px-2.5 py-1 rounded-xl border border-sky-500/40 text-sky-500 hover:bg-sky-500/10 text-[11px] font-black flex items-center gap-1 cursor-pointer"
+                        >
+                          <MessageCircle className="w-3 h-3" />
+                          <span>مراسلة</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => {
                             onDeleteCraftsman(c.id);
-                            showNotice(`تم حذف حساب ${c.name}`);
+                            showNotice(`تم حذف حساب ${c.name} نهائياً ✓`);
                           }}
                           className="px-2.5 py-1 rounded-xl border border-red-500/40 text-red-500 hover:bg-red-500/10 text-[11px] font-black flex items-center gap-1 cursor-pointer"
                         >
@@ -3752,30 +3867,107 @@ https://www.facebook.com/share/1CCuf6aCuD/
           {/* TAB 3: CRAFTSMAN CHATS */}
           {activeTab === 'chats' && (
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3 md:h-[520px]">
-              {/* Threads list */}
-              <div className={`rounded-xl border p-2 space-y-1.5 overflow-y-auto max-h-48 md:max-h-none ${
+              {/* Threads + All Craftsmen picker list */}
+              <div className={`rounded-xl border p-2 space-y-2 overflow-y-auto max-h-60 md:max-h-none ${
                 isDark ? 'bg-slate-900/60 border-slate-800' : 'bg-slate-50 border-slate-200'
               }`}>
-                {chatThreads.map((thread) => (
-                  <button
-                    key={thread.id}
-                    type="button"
-                    onClick={() => setSelectedThreadId(thread.id)}
-                    className={`w-full text-right p-2.5 rounded-lg border transition cursor-pointer ${
-                      selectedThreadId === thread.id
-                        ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
-                        : isDark
-                        ? 'bg-slate-900 border-slate-800 text-white hover:bg-slate-800'
-                        : 'bg-white border-slate-200 text-black hover:bg-slate-100'
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 text-emerald-500 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={chatCraftsmanSearch}
+                    onChange={(e) => setChatCraftsmanSearch(e.target.value)}
+                    placeholder="ابحث عن حرفي بالاسم أو الهاتف أو الولاية..."
+                    className={`w-full h-8 pr-8 pl-2 rounded-lg border text-[11px] font-bold outline-none ${
+                      isDark ? 'bg-slate-800 border-slate-700 text-white' : 'bg-white border-slate-300 text-black'
                     }`}
-                  >
-                    <div className="font-bold text-xs">{thread.craftsmanName}</div>
-                    <div className="text-[11px] opacity-85 font-mono tabular-nums">{thread.craft} · {thread.phone}</div>
-                    <div className="text-[11px] opacity-75 mt-1 truncate">
-                      {thread.messages[thread.messages.length - 1]?.text}
+                  />
+                </div>
+
+                {chatThreads.length > 0 && (
+                  <div className="space-y-1">
+                    <div className={`text-[10px] font-black px-1 ${isDark ? 'text-emerald-400' : 'text-emerald-700'}`}>
+                      المحادثات الجارية ({chatThreads.length})
                     </div>
-                  </button>
-                ))}
+                    {chatThreads
+                      .filter((thread) => {
+                        const q = chatCraftsmanSearch.trim().toLowerCase();
+                        if (!q) return true;
+                        return (
+                          thread.craftsmanName.toLowerCase().includes(q) ||
+                          thread.craft.toLowerCase().includes(q) ||
+                          normalizePhone(thread.phone).includes(normalizedChatQuery) ||
+                          thread.phone.includes(chatCraftsmanSearch.trim())
+                        );
+                      })
+                      .map((thread) => (
+                        <button
+                          key={thread.id}
+                          type="button"
+                          onClick={() => setSelectedThreadId(thread.id)}
+                          className={`w-full text-right p-2.5 rounded-lg border transition cursor-pointer ${
+                            currentThread?.id === thread.id
+                              ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                              : isDark
+                              ? 'bg-slate-900 border-slate-800 text-white hover:bg-slate-800'
+                              : 'bg-white border-slate-200 text-black hover:bg-slate-100'
+                          }`}
+                        >
+                          <div className="font-bold text-xs">{thread.craftsmanName}</div>
+                          <div className="text-[11px] opacity-85 font-mono tabular-nums">
+                            {thread.craft} · <span dir="ltr">{thread.phone}</span>
+                          </div>
+                          {thread.messages.length > 0 && (
+                            <div className="text-[11px] opacity-75 mt-1 truncate">
+                              {thread.messages[thread.messages.length - 1]?.text}
+                            </div>
+                          )}
+                        </button>
+                      ))}
+                  </div>
+                )}
+
+                <div className="space-y-1">
+                  <div className={`text-[10px] font-black px-1 ${isDark ? 'text-gray-400' : 'text-gray-600'}`}>
+                    جميع الحرفيين — اختر حرفياً لمراسلته ({filteredChatCraftsmen.length})
+                  </div>
+                  {filteredChatCraftsmen
+                    .filter((c) => {
+                      const normC = normalizePhone(c.phone);
+                      return !chatThreads.some(
+                        (t) =>
+                          t.craftsmanId === c.id ||
+                          t.id === `thread_${c.id}` ||
+                          (normC.length >= 8 && normalizePhone(t.phone) === normC)
+                      );
+                    })
+                    .map((c) => {
+                      const threadKey = `thread_${c.id}`;
+                      const isActive = currentThread?.id === threadKey || currentThread?.craftsmanId === c.id;
+                      return (
+                        <button
+                          key={c.id}
+                          type="button"
+                          onClick={() => setSelectedThreadId(threadKey)}
+                          className={`w-full text-right p-2 rounded-lg border transition cursor-pointer ${
+                            isActive
+                              ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                              : isDark
+                              ? 'bg-slate-900/70 border-slate-800 text-white hover:bg-slate-800'
+                              : 'bg-white border-slate-200 text-black hover:bg-slate-100'
+                          }`}
+                        >
+                          <div className="font-bold text-xs flex items-center justify-between gap-1">
+                            <span className="truncate">{c.name}</span>
+                            <span className="text-[9px] opacity-75 shrink-0">💬 بدء شات</span>
+                          </div>
+                          <div className="text-[10px] opacity-80 font-mono tabular-nums truncate">
+                            {c.craft} · {c.wilaya || '16 الجزائر'} · <span dir="ltr">{c.phone}</span>
+                          </div>
+                        </button>
+                      );
+                    })}
+                </div>
               </div>
 
               {/* Chat View */}
@@ -3902,6 +4094,28 @@ https://www.facebook.com/share/1CCuf6aCuD/
                 </div>
               </div>
 
+                <div className="relative">
+                  <Search className="w-4 h-4 text-emerald-500 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={requestSearchQuery}
+                    onChange={(e) => setRequestSearchQuery(e.target.value)}
+                    placeholder="ابحث في طلبات الزبائن برقم الهاتف، التخصص، الولاية أو العنوان..."
+                    className={`w-full h-9 pr-9 pl-14 rounded-xl border text-xs font-bold outline-none ${
+                      isDark ? 'bg-gray-800 border-gray-700 text-white' : 'bg-white border-gray-300 text-black'
+                    }`}
+                  />
+                  {requestSearchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setRequestSearchQuery('')}
+                      className="absolute left-2 top-1/2 -translate-y-1/2 px-2 py-0.5 rounded-lg bg-gray-500/20 text-[10px] font-black cursor-pointer"
+                    >
+                      مسح ✕
+                    </button>
+                  )}
+                </div>
+
               {showNewReqForm && (
                 <form
                   onSubmit={handleCreateAdminReqSubmit}
@@ -3973,7 +4187,7 @@ https://www.facebook.com/share/1CCuf6aCuD/
               )}
 
               <div className="space-y-2 max-h-[420px] overflow-y-auto">
-                {requests.map((r) => (
+                {filteredRequestsAdmin.map((r) => (
                   <div
                     key={r.id}
                     className={`p-3 rounded-2xl border space-y-2 text-xs ${
@@ -4236,11 +4450,119 @@ https://www.facebook.com/share/1CCuf6aCuD/
                   </div>
                 </div>
 
+                {/* Recipient Mode Toggle: Broadcast vs Direct Specific Craftsman */}
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setNotifRecipientMode('all')}
+                    className={`py-2 px-3 rounded-xl border text-[11px] font-black transition cursor-pointer ${
+                      notifRecipientMode === 'all'
+                        ? 'bg-emerald-600 text-white border-emerald-500 shadow-xs'
+                        : isDark
+                        ? 'bg-gray-800 border-gray-700 text-gray-300 hover:bg-gray-700'
+                        : 'bg-white border-gray-300 text-black hover:bg-gray-100'
+                    }`}
+                  >
+                    📢 بث عام / حسب الحرفة والولاية
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setNotifRecipientMode('single')}
+                    className={`py-2 px-3 rounded-xl border text-[11px] font-black transition cursor-pointer ${
+                      notifRecipientMode === 'single'
+                        ? 'bg-sky-600 text-white border-sky-500 shadow-xs'
+                        : isDark
+                        ? 'bg-gray-800 border-gray-700 text-gray-300 hover:bg-gray-700'
+                        : 'bg-white border-gray-300 text-black hover:bg-gray-100'
+                    }`}
+                  >
+                    💬 رسالة خاصة لحرفي محدد
+                  </button>
+                </div>
+
                 {/* Form */}
                 <form onSubmit={handleSendBroadcastNotification} className="space-y-3">
+                  {notifRecipientMode === 'single' && (
+                    <div className={`p-3 rounded-2xl border space-y-2 ${
+                      isDark ? 'bg-gray-900/70 border-sky-500/40' : 'bg-sky-50/70 border-sky-300'
+                    }`}>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-black">
+                          اختر الحرفي المستهدف للمراسلة الفردية ({filteredSettingsCraftsmen.length}):
+                        </span>
+                        {selectedSettingsCraftsman && (
+                          <span className="text-[10px] font-black px-2 py-0.5 rounded-lg bg-sky-600 text-white">
+                            ✓ {selectedSettingsCraftsman.name}
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="relative">
+                        <Search className="w-3.5 h-3.5 text-sky-500 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <input
+                          type="text"
+                          value={settingsCraftsmanSearch}
+                          onChange={(e) => setSettingsCraftsmanSearch(e.target.value)}
+                          placeholder="ابحث بالاسم، رقم الهاتف، الحرفة أو الولاية..."
+                          className={`w-full h-9 pr-8 pl-12 rounded-xl border text-xs font-bold outline-none ${
+                            isDark ? 'bg-gray-800 border-gray-700 text-white' : 'bg-white border-gray-300 text-black'
+                          }`}
+                        />
+                        {settingsCraftsmanSearch && (
+                          <button
+                            type="button"
+                            onClick={() => setSettingsCraftsmanSearch('')}
+                            className="absolute left-2 top-1/2 -translate-y-1/2 px-1.5 py-0.5 rounded-md bg-gray-500/20 text-[10px] font-black cursor-pointer"
+                          >
+                            مسح
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="max-h-40 overflow-y-auto space-y-1.5 pr-0.5">
+                        {filteredSettingsCraftsmen.length === 0 ? (
+                          <div className="text-center py-3 text-[11px] font-bold opacity-75">
+                            لا يوجد حرفي مطابق لبحثك
+                          </div>
+                        ) : (
+                          filteredSettingsCraftsmen.map((cr) => {
+                            const isSelected = selectedSettingsCraftsman?.id === cr.id;
+                            return (
+                              <button
+                                key={cr.id}
+                                type="button"
+                                onClick={() => setSelectedSettingsCraftsmanId(cr.id)}
+                                className={`w-full text-right p-2 rounded-xl border flex items-center justify-between gap-2 transition cursor-pointer ${
+                                  isSelected
+                                    ? 'bg-sky-600 text-white border-sky-500 shadow-xs'
+                                    : isDark
+                                    ? 'bg-gray-800 border-gray-700 text-white hover:bg-gray-700'
+                                    : 'bg-white border-gray-300 text-black hover:bg-gray-100'
+                                }`}
+                              >
+                                <div className="min-w-0 flex-1">
+                                  <div className="text-xs font-black truncate">{cr.name}</div>
+                                  <div className="text-[10px] opacity-85 truncate">
+                                    {cr.craft} · {cr.wilaya || '16 الجزائر'} ·{' '}
+                                    <span className="font-mono" dir="ltr">{cr.phone}</span>
+                                  </div>
+                                </div>
+                                <span className={`text-[10px] font-black px-2 py-0.5 rounded-lg shrink-0 ${
+                                  isSelected ? 'bg-white/20 text-white' : 'bg-amber-500/15 text-amber-500'
+                                }`}>
+                                  {getCraftsmanPoints(cr)} ن
+                                </span>
+                              </button>
+                            );
+                          })
+                        )}
+                      </div>
+                    </div>
+                  )}
+
                   <div>
                     <label className={`block text-xs font-black mb-1 ${isDark ? 'text-white' : 'text-black'}`}>
-                      عنوان الإشعار *
+                      عنوان الإشعار / الموضوع *
                     </label>
                     <input
                       type="text"
@@ -4268,46 +4590,66 @@ https://www.facebook.com/share/1CCuf6aCuD/
                     />
                   </div>
 
-                  <div className="grid grid-cols-3 gap-2">
-                    <div>
-                      <label className={`block text-[11px] font-black mb-1 ${isDark ? 'text-white' : 'text-black'}`}>
-                        تخصيص الحرفة
-                      </label>
-                      <select
-                        value={notifTargetCraft}
-                        onChange={(e) => setNotifTargetCraft(e.target.value)}
-                        className={`w-full h-9 px-2.5 rounded-xl border text-[11px] font-black appearance-none outline-none ${
-                          isDark ? 'bg-gray-800 border-gray-700 text-white' : 'bg-white border-gray-300 text-black'
-                        }`}
-                      >
-                        <option value="الكل">كل الحرف ({CRAFTS_LIST.length})</option>
-                        {CRAFTS_LIST.map((c) => (
-                          <option key={c} value={c}>{c}</option>
-                        ))}
-                      </select>
-                    </div>
+                  {notifRecipientMode === 'all' ? (
+                    <div className="grid grid-cols-3 gap-2">
+                      <div>
+                        <label className={`block text-[11px] font-black mb-1 ${isDark ? 'text-white' : 'text-black'}`}>
+                          تخصيص الحرفة
+                        </label>
+                        <select
+                          value={notifTargetCraft}
+                          onChange={(e) => setNotifTargetCraft(e.target.value)}
+                          className={`w-full h-9 px-2.5 rounded-xl border text-[11px] font-black appearance-none outline-none ${
+                            isDark ? 'bg-gray-800 border-gray-700 text-white' : 'bg-white border-gray-300 text-black'
+                          }`}
+                        >
+                          <option value="الكل">كل الحرف ({CRAFTS_LIST.length})</option>
+                          {CRAFTS_LIST.map((c) => (
+                            <option key={c} value={c}>{c}</option>
+                          ))}
+                        </select>
+                      </div>
 
-                    <div>
-                      <label className={`block text-[11px] font-black mb-1 ${isDark ? 'text-white' : 'text-black'}`}>
-                        تخصيص الولاية
-                      </label>
-                      <select
-                        value={notifTargetWilaya}
-                        onChange={(e) => setNotifTargetWilaya(e.target.value)}
-                        className={`w-full h-9 px-2.5 rounded-xl border text-[11px] font-black appearance-none outline-none ${
-                          isDark ? 'bg-gray-800 border-gray-700 text-white' : 'bg-white border-gray-300 text-black'
-                        }`}
-                      >
-                        <option value="الكل">🇩🇿 كل الولايات (58)</option>
-                        {WILAYAS_DZ.map((w) => (
-                          <option key={w} value={w}>{w}</option>
-                        ))}
-                      </select>
-                    </div>
+                      <div>
+                        <label className={`block text-[11px] font-black mb-1 ${isDark ? 'text-white' : 'text-black'}`}>
+                          تخصيص الولاية
+                        </label>
+                        <select
+                          value={notifTargetWilaya}
+                          onChange={(e) => setNotifTargetWilaya(e.target.value)}
+                          className={`w-full h-9 px-2.5 rounded-xl border text-[11px] font-black appearance-none outline-none ${
+                            isDark ? 'bg-gray-800 border-gray-700 text-white' : 'bg-white border-gray-300 text-black'
+                          }`}
+                        >
+                          <option value="الكل">🇩🇿 كل الولايات (58)</option>
+                          {WILAYAS_DZ.map((w) => (
+                            <option key={w} value={w}>{w}</option>
+                          ))}
+                        </select>
+                      </div>
 
+                      <div>
+                        <label className={`block text-[11px] font-black mb-1 ${isDark ? 'text-white' : 'text-black'}`}>
+                          نوع الإشعار
+                        </label>
+                        <select
+                          value={notifType}
+                          onChange={(e) => setNotifType(e.target.value as any)}
+                          className={`w-full h-9 px-2.5 rounded-xl border text-[11px] font-black appearance-none outline-none ${
+                            isDark ? 'bg-gray-800 border-gray-700 text-white' : 'bg-white border-gray-300 text-black'
+                          }`}
+                        >
+                          <option value="urgent_request">⚡ طلب عاجل</option>
+                          <option value="promo">🎁 عرض ترويجي</option>
+                          <option value="announcement">📢 إعلان عام</option>
+                          <option value="system">⚠️ تنبيه إداري</option>
+                        </select>
+                      </div>
+                    </div>
+                  ) : (
                     <div>
                       <label className={`block text-[11px] font-black mb-1 ${isDark ? 'text-white' : 'text-black'}`}>
-                        نوع الإشعار
+                        نوع الرسالة
                       </label>
                       <select
                         value={notifType}
@@ -4316,20 +4658,30 @@ https://www.facebook.com/share/1CCuf6aCuD/
                           isDark ? 'bg-gray-800 border-gray-700 text-white' : 'bg-white border-gray-300 text-black'
                         }`}
                       >
-                        <option value="urgent_request">⚡ طلب عاجل</option>
-                        <option value="promo">🎁 عرض ترويجي</option>
-                        <option value="announcement">📢 إعلان عام</option>
-                        <option value="system">⚠️ تنبيه إداري</option>
+                        <option value="announcement">💬 رسالة إدارية خاصة</option>
+                        <option value="urgent_request">⚡ إشعار طلب عاجل للحرفي</option>
+                        <option value="promo">🎁 هدية / عرض خاص للحرفي</option>
+                        <option value="system">⚠️ تنبيه حساب</option>
                       </select>
                     </div>
-                  </div>
+                  )}
 
                   <button
                     type="submit"
-                    className="w-full h-11 rounded-2xl bg-gradient-to-r from-emerald-600 via-emerald-500 to-green-600 hover:from-emerald-700 hover:to-green-700 text-white font-black text-xs shadow-md flex items-center justify-center gap-2 transition active:scale-98 cursor-pointer"
+                    className={`w-full h-11 rounded-2xl text-white font-black text-xs shadow-md flex items-center justify-center gap-2 transition active:scale-98 cursor-pointer ${
+                      notifRecipientMode === 'single'
+                        ? 'bg-gradient-to-r from-sky-600 via-sky-500 to-emerald-600 hover:from-sky-700 hover:to-emerald-700'
+                        : 'bg-gradient-to-r from-emerald-600 via-emerald-500 to-green-600 hover:from-emerald-700 hover:to-green-700'
+                    }`}
                   >
                     <Send className="w-4 h-4 rtl:rotate-180" />
-                    <span>بث الإشعار الفوري لـ {estimatedRecipients} حرفي الآن</span>
+                    <span>
+                      {notifRecipientMode === 'single'
+                        ? selectedSettingsCraftsman
+                          ? `إرسال الرسالة الآن إلى (${selectedSettingsCraftsman.name})`
+                          : 'اختر حرفياً للإرسال الآن'
+                        : `بث الإشعار الفوري لـ ${estimatedRecipients} حرفي الآن`}
+                    </span>
                     <Sparkles className="w-4 h-4 text-lime-300" />
                   </button>
                 </form>
@@ -4348,7 +4700,14 @@ https://www.facebook.com/share/1CCuf6aCuD/
                           }`}
                         >
                           <div className="min-w-0 flex-1">
-                            <div className="font-black text-xs truncate">{b.title}</div>
+                            <div className="font-black text-xs flex items-center gap-1.5 flex-wrap">
+                              <span className="truncate">{b.title}</span>
+                              {b.targetCraftsmanName && (
+                                <span className="text-[9px] px-1.5 py-0.5 rounded-md bg-sky-600 text-white shrink-0">
+                                  💬 إلى: {b.targetCraftsmanName}
+                                </span>
+                              )}
+                            </div>
                             <div className={`text-[10px] truncate font-bold mt-0.5 ${isDark ? 'text-gray-300' : 'text-gray-700'}`}>
                               {b.message}
                             </div>

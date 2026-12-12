@@ -1083,6 +1083,8 @@ https://khadam-dz-adua.vercel.app/`;
     complaints: any[];
     pendingRecharges: any[];
     broadcasts: any[];
+    deletedRequestIds?: string[];
+    deletedCraftsmanKeys?: string[];
     updatedAt: number;
   }
 
@@ -1099,7 +1101,8 @@ https://khadam-dz-adua.vercel.app/`;
     'req_cr_cp6'
   ]);
 
-  const sanitizeServerRequests = (list: any[]): any[] => {
+  const sanitizeServerRequests = (list: any[], deletedIdsArg?: string[]): any[] => {
+    const deletedSet = new Set<string>(Array.isArray(deletedIdsArg) ? deletedIdsArg.map(String) : []);
     const combined = Array.isArray(list) ? [...list, ...INITIAL_REQUESTS] : [...INITIAL_REQUESTS];
     const seenIds = new Set<string>();
     const seenSigs = new Set<string>();
@@ -1108,6 +1111,7 @@ https://khadam-dz-adua.vercel.app/`;
       if (!r || !r.id || seenIds.has(String(r.id))) continue;
       if (String(r.status || '') === 'craftsman_ad_hidden') continue;
       const idStr = String(r.id);
+      if (deletedSet.has(idStr)) continue;
       const titleStr = String(r.title || '');
       const descStr = String(r.desc || '');
       const cancelStr = String(r.cancellationReason || '');
@@ -1144,19 +1148,20 @@ https://khadam-dz-adua.vercel.app/`;
         descStr.includes('متوفر حالياً لتنفيذ أشغال') ||
         titleStr.includes('موثق بالبوت') ||
         titleStr.includes('محذوف') ||
+        titleStr.trim() === 'طلب منتهي ومؤرشف' ||
         /انا\s*حر+ا?في|أنا\s*حر+ا?في|طلع\s*حر+ا?في/i.test(cancelStr) ||
         (isCraftsmanPromo && !hasCustomerIntent)
       ) {
         continue;
       }
       const sig = `${titleStr.trim()}|${String(r.wilaya || '').trim()}|${String(r.craft || '').trim()}`;
-      if (seenSigs.has(sig)) continue;
+      if (deletedSet.has(sig) || seenSigs.has(sig)) continue;
       seenIds.add(idStr);
       seenSigs.add(sig);
       out.push(r);
     }
     out.sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0));
-    return out.length > 0 ? out : [...INITIAL_REQUESTS];
+    return out;
   };
 
   const normalizePhoneServer = (raw?: unknown): string => {
@@ -1180,25 +1185,91 @@ https://khadam-dz-adua.vercel.app/`;
     return undefined;
   };
 
-  const sanitizeServerCraftsmen = (list: any[]): any[] => {
-    const combined = Array.isArray(list) ? [...list, ...INITIAL_CRAFTSMEN] : [...INITIAL_CRAFTSMEN];
+  const mergeServerAdminMessages = (a: any, b: any): any[] => {
     const byId = new Map<string, any>();
-    for (const c of combined) {
-      if (!c || !c.id || !c.name) continue;
-      const cid = String(c.id);
-      const prev = byId.get(cid);
+    const combined = [...(Array.isArray(a) ? a : []), ...(Array.isArray(b) ? b : [])];
+    for (const m of combined) {
+      if (!m || typeof m !== 'object' || typeof m.text !== 'string' || !m.text.trim()) continue;
+      const id = String(m.id || `m_${m.ts || Date.now()}_${Math.random().toString(36).slice(2, 5)}`);
+      byId.set(id, {
+        id,
+        sender: m.sender === 'admin' || m.sender === 'bot' ? m.sender : 'craftsman',
+        text: String(m.text).trim().slice(0, 500),
+        ts: typeof m.ts === 'number' && !Number.isNaN(m.ts) ? Math.floor(m.ts) : Date.now()
+      });
+    }
+    return Array.from(byId.values())
+      .sort((x, y) => x.ts - y.ts)
+      .slice(-40);
+  };
+
+  const isCraftsmanDeletedOnServer = (rawC: any, deletedKeysArg?: string[]): boolean => {
+    if (!rawC || !rawC.id) return true;
+    if (String(rawC.status || '') === 'archived') return true;
+    const deletedSet = new Set<string>(Array.isArray(deletedKeysArg) ? deletedKeysArg.map(String) : []);
+    const cid = String(rawC.id).trim();
+    if (deletedSet.has(cid)) return true;
+    const normPhone = normalizePhoneServer(rawC.phone);
+    if (normPhone.length >= 8) {
+      if (deletedSet.has(`phone:${normPhone}`) || deletedSet.has(`cr_${normPhone}`)) return true;
+    }
+    return false;
+  };
+
+  const sanitizeServerCraftsmen = (list: any[], deletedKeysArg?: string[]): any[] => {
+    const deletedSet = new Set<string>(Array.isArray(deletedKeysArg) ? deletedKeysArg.map(String) : []);
+    const combined = Array.isArray(list) ? [...INITIAL_CRAFTSMEN, ...list] : [...INITIAL_CRAFTSMEN];
+    const byKey = new Map<string, any>();
+    const demoIds = new Set(['c1', 'cp1', 'cp2', 'cp3', 'cp4', 'cp5', 'cp6']);
+    for (const rawC of combined) {
+      if (!rawC || !rawC.id || !rawC.name) continue;
+      if (isCraftsmanDeletedOnServer(rawC, Array.from(deletedSet))) continue;
+      const cid = String(rawC.id);
+      const cleanCraft = !rawC.craft || rawC.craft === 'سباك' ? 'بلومبي' : String(rawC.craft);
+      const cleanName = String(rawC.name).replace(/أحمد - سباك محترف/g, 'أحمد - بلومبي محترف').trim();
+      const cleanBio = String(rawC.bio || '').replace(/سباك/g, 'بلومبي');
+      const cleanAdminMsgs = mergeServerAdminMessages(rawC.adminMessages, []);
+      const c = {
+        ...rawC,
+        id: cid,
+        name: cleanName,
+        craft: cleanCraft,
+        ...(cleanBio ? { bio: cleanBio } : {}),
+        ...(cleanAdminMsgs.length > 0 ? { adminMessages: cleanAdminMsgs } : {}),
+        status: rawC.status === 'suspended' ? 'suspended' : 'active'
+      };
+      const normPhone = normalizePhoneServer(c.phone);
+      const key = normPhone.length >= 8 ? `phone:${normPhone}` : `id:${cid}`;
+      const prev = byKey.get(key) || byKey.get(`id:${cid}`);
       if (!prev) {
-        byId.set(cid, { ...c, status: c.status || 'active' });
+        byKey.set(key, c);
       } else {
-        const preservedPhotos = mergeWorkPhotosSafe(prev.workPhotos, c.workPhotos);
-        byId.set(cid, {
+        const preservedPhotos = mergeWorkPhotosSafe(c.workPhotos, prev.workPhotos);
+        const mergedMsgs = mergeServerAdminMessages(prev.adminMessages, c.adminMessages);
+        const preferPrevId = demoIds.has(cid) && !demoIds.has(String(prev.id));
+        const avoidStale850 =
+          demoIds.has(cid) && c.points === 850 && typeof prev.points === 'number' && prev.points !== 850
+            ? prev.points
+            : c.points;
+        byKey.set(key, {
           ...prev,
+          ...c,
+          id: preferPrevId ? prev.id : cid,
+          points: typeof avoidStale850 === 'number' ? avoidStale850 : prev.points,
           ...(preservedPhotos ? { workPhotos: preservedPhotos } : {}),
+          ...(mergedMsgs.length > 0 ? { adminMessages: mergedMsgs } : {}),
           portfolioUpdatedAt: Math.max(Number(prev.portfolioUpdatedAt || 0), Number(c.portfolioUpdatedAt || 0)) || undefined
         });
       }
     }
-    return Array.from(byId.values());
+    const seenIds = new Set<string>();
+    const out: any[] = [];
+    for (const item of byKey.values()) {
+      if (seenIds.has(item.id)) continue;
+      seenIds.add(item.id);
+      out.push(item);
+    }
+    return out;
   };
 
   const loadKhadamDb = (): KhadamLiveDb => {
@@ -1206,8 +1277,10 @@ https://khadam-dz-adua.vercel.app/`;
       if (fs.existsSync(KHADAM_DB_FILE)) {
         const parsed = JSON.parse(fs.readFileSync(KHADAM_DB_FILE, 'utf-8'));
         if (parsed && Array.isArray(parsed.requests) && Array.isArray(parsed.craftsmen)) {
-          parsed.requests = sanitizeServerRequests(parsed.requests);
-          parsed.craftsmen = sanitizeServerCraftsmen(parsed.craftsmen);
+          parsed.deletedRequestIds = Array.isArray(parsed.deletedRequestIds) ? parsed.deletedRequestIds : [];
+          parsed.deletedCraftsmanKeys = Array.isArray(parsed.deletedCraftsmanKeys) ? parsed.deletedCraftsmanKeys : [];
+          parsed.requests = sanitizeServerRequests(parsed.requests, parsed.deletedRequestIds);
+          parsed.craftsmen = sanitizeServerCraftsmen(parsed.craftsmen, parsed.deletedCraftsmanKeys);
           return parsed;
         }
       }
@@ -1215,12 +1288,14 @@ https://khadam-dz-adua.vercel.app/`;
       // ignore read error
     }
     const initialDb: KhadamLiveDb = {
-      requests: sanitizeServerRequests([...INITIAL_REQUESTS]),
-      craftsmen: sanitizeServerCraftsmen([...INITIAL_CRAFTSMEN]),
+      requests: sanitizeServerRequests([...INITIAL_REQUESTS], []),
+      craftsmen: sanitizeServerCraftsmen([...INITIAL_CRAFTSMEN], []),
       ratings: [...INITIAL_RATINGS],
       complaints: [...INITIAL_COMPLAINTS],
       pendingRecharges: [...INITIAL_PENDING_RECHARGES],
       broadcasts: [...INITIAL_BROADCASTS],
+      deletedRequestIds: [],
+      deletedCraftsmanKeys: [],
       updatedAt: Date.now()
     };
     try {
@@ -1441,8 +1516,9 @@ https://khadam-dz-adua.vercel.app/`;
       if (supaResp && supaResp.ok) {
         const rows: any = await supaResp.json().catch(() => []);
         if (Array.isArray(rows) && rows.length > 0) {
+          const deletedReqSet = new Set<string>((khadamDb.deletedRequestIds || []).map(String));
           const supaRequests = rows
-            .filter((row: any) => row && row.status !== 'craftsman_ad_hidden')
+            .filter((row: any) => row && row.status !== 'craftsman_ad_hidden' && !deletedReqSet.has(String(row.id)))
             .map((row: any) => {
               const rawMsg = String(row.message || '');
               const idx = rawMsg.indexOf('\n<!--kdz:');
@@ -1459,6 +1535,7 @@ https://khadam-dz-adua.vercel.app/`;
                   meta = {};
                 }
               }
+              if (meta.deleted) return null;
               return {
                 id: String(row.id),
                 title: String(row.title || row.client_name || 'طلب خدمة').trim(),
@@ -1490,66 +1567,125 @@ https://khadam-dz-adua.vercel.app/`;
                 customerRatedAt: Number(meta.customerRatedAt || 0),
                 dialogueMessages: Array.isArray(meta.dialogueMessages) ? meta.dialogueMessages : []
               };
-            });
-          khadamDb.requests = sanitizeServerRequests([...supaRequests, ...khadamDb.requests]);
+            })
+            .filter(Boolean);
+          khadamDb.requests = sanitizeServerRequests([...supaRequests, ...khadamDb.requests], khadamDb.deletedRequestIds);
           saveKhadamDb();
         }
       }
 
-      // Pull live craftsmen from Supabase artisans
-      const artisansResp = await fetchWithTimeout(
-        `${SERVER_SUPA_URL}/rest/v1/artisans?select=id,full_name,phone,wilaya,commune,metier,description,price,is_active&phone=neq.0551234567&limit=100`,
-        {
-          headers: {
-            apikey: SERVER_SUPA_KEY,
-            Authorization: `Bearer ${SERVER_SUPA_KEY}`
+      // Pull live points & craftsmen from Supabase (ordered newest first + synced points table)
+      const [artisansResp, pointsResp] = await Promise.all([
+        fetchWithTimeout(
+          `${SERVER_SUPA_URL}/rest/v1/artisans?select=id,created_at,full_name,phone,wilaya,commune,metier,description,price,is_active&phone=neq.0551234567&order=created_at.desc&limit=1000`,
+          {
+            headers: {
+              apikey: SERVER_SUPA_KEY,
+              Authorization: `Bearer ${SERVER_SUPA_KEY}`
+            }
+          },
+          12000
+        ).catch(() => null),
+        fetchWithTimeout(
+          `${SERVER_SUPA_URL}/rest/v1/points?select=*&limit=1000`,
+          {
+            headers: {
+              apikey: SERVER_SUPA_KEY,
+              Authorization: `Bearer ${SERVER_SUPA_KEY}`
+            }
+          },
+          12000
+        ).catch(() => null)
+      ]);
+
+      const supaPointsMap = new Map<string, number>();
+      if (pointsResp && pointsResp.ok) {
+        const pRows: any = await pointsResp.json().catch(() => []);
+        if (Array.isArray(pRows)) {
+          for (const pr of pRows) {
+            if (pr && pr.id != null) {
+              const val = Number(pr.points ?? pr.balance ?? pr.value ?? pr.amount ?? pr.pts);
+              if (!Number.isNaN(val)) {
+                supaPointsMap.set(String(pr.id), Math.max(0, Math.floor(val)));
+              }
+            }
           }
-        },
-        12000
-      ).catch(() => null);
+        }
+      }
 
       if (artisansResp && artisansResp.ok) {
         const aRows: any = await artisansResp.json().catch(() => []);
         if (Array.isArray(aRows) && aRows.length > 0) {
-          const supaCraftsmen = aRows.map((row: any) => {
-            const rawDesc = String(row.description || '');
-            const idx = rawDesc.indexOf('\n<!--kdz:');
-            let cleanBio = rawDesc.trim();
-            let meta: Record<string, any> = {};
-            if (idx !== -1) {
-              cleanBio = rawDesc.slice(0, idx).trim();
-              const endIdx = rawDesc.indexOf('-->', idx);
-              try {
-                meta = JSON.parse(
-                  rawDesc.slice(idx + '\n<!--kdz:'.length, endIdx !== -1 ? endIdx : undefined)
-                );
-              } catch {
-                meta = {};
+          const supaCraftsmen = aRows
+            .map((row: any) => {
+              const rawDesc = String(row.description || '');
+              const idx = rawDesc.indexOf('\n<!--kdz:');
+              let cleanBio = rawDesc.trim();
+              let meta: Record<string, any> = {};
+              if (idx !== -1) {
+                cleanBio = rawDesc.slice(0, idx).trim();
+                const endIdx = rawDesc.indexOf('-->', idx);
+                try {
+                  meta = JSON.parse(
+                    rawDesc.slice(idx + '\n<!--kdz:'.length, endIdx !== -1 ? endIdx : undefined)
+                  );
+                } catch {
+                  meta = {};
+                }
               }
-            }
-            const ptsNum = Number(row.price ?? meta.points ?? 50);
-            return {
-              id: String(meta.appId || row.id),
-              name: String(row.full_name || 'حرفي معتمد').replace(/سباك/g, 'بلومبي').trim(),
-              phone: String(row.phone || '0550000000').trim(),
-              wilaya: String(row.wilaya || '16 الجزائر').trim(),
-              experience: String(row.commune || meta.experience || '5 سنوات').trim(),
-              craft: String(row.metier || 'بلومبي').trim() === 'سباك' ? 'بلومبي' : String(row.metier || 'بلومبي').trim(),
-              bio: (cleanBio || 'حرفي معتمد في منصة خدّام ديزاد').replace(/سباك/g, 'بلومبي'),
-              points: Number.isNaN(ptsNum) ? 50 : Math.max(0, ptsNum),
-              status: row.is_active === false ? 'suspended' : 'active',
-              isVerified: true,
-              isVip: Boolean(meta.isVip),
-              baseAvg: typeof meta.baseAvg === 'number' ? meta.baseAvg : 4.9,
-              baseCount: typeof meta.baseCount === 'number' ? meta.baseCount : 12,
-              complaints: typeof meta.complaints === 'number' ? meta.complaints : 0,
-              workPhotos: Array.isArray(meta.workPhotos) ? meta.workPhotos.slice(0, 3) : undefined,
-              portfolioUpdatedAt: typeof meta.portfolioUpdatedAt === 'number' ? meta.portfolioUpdatedAt : undefined
-            };
+              if (meta.deleted || meta.status === 'archived') return null;
+              const canonicalId = String(row.id ?? meta.appId ?? '');
+              const normPhone = normalizePhoneServer(row.phone);
+              const ptsFromTable =
+                supaPointsMap.get(canonicalId) ??
+                (meta.appId ? supaPointsMap.get(String(meta.appId)) : undefined) ??
+                (normPhone.length >= 8 ? supaPointsMap.get(`cr_${normPhone}`) : undefined);
+              const ptsNum =
+                typeof ptsFromTable === 'number'
+                  ? ptsFromTable
+                  : Number(row.price ?? meta.points ?? 50);
+              const adminMsgs = mergeServerAdminMessages(meta.adminMessages, []);
+              const mapped = {
+                id: canonicalId,
+                name: String(row.full_name || 'حرفي معتمد').replace(/سباك/g, 'بلومبي').trim(),
+                phone: String(row.phone || '0550000000').trim(),
+                wilaya: String(row.wilaya || '16 الجزائر').trim(),
+                experience: String(row.commune || meta.experience || '5 سنوات').trim(),
+                craft: String(row.metier || 'بلومبي').trim() === 'سباك' ? 'بلومبي' : String(row.metier || 'بلومبي').trim(),
+                bio: (cleanBio || 'حرفي معتمد في منصة خدّام ديزاد').replace(/سباك/g, 'بلومبي'),
+                points: Number.isNaN(ptsNum) ? 50 : Math.max(0, ptsNum),
+                status: row.is_active === false ? 'suspended' : 'active',
+                isVerified: true,
+                isVip: Boolean(meta.isVip),
+                baseAvg: typeof meta.baseAvg === 'number' ? meta.baseAvg : 4.9,
+                baseCount: typeof meta.baseCount === 'number' ? meta.baseCount : 12,
+                complaints: typeof meta.complaints === 'number' ? meta.complaints : 0,
+                workPhotos: Array.isArray(meta.workPhotos) ? meta.workPhotos.slice(0, 3) : undefined,
+                portfolioUpdatedAt: typeof meta.portfolioUpdatedAt === 'number' ? meta.portfolioUpdatedAt : undefined,
+                ...(adminMsgs.length > 0 ? { adminMessages: adminMsgs } : {})
+              };
+              return isCraftsmanDeletedOnServer(mapped, khadamDb.deletedCraftsmanKeys) ? null : mapped;
+            })
+            .filter(Boolean);
+          const refreshedExisting = khadamDb.craftsmen.map((existingCr: any) => {
+            const ptsOverride = supaPointsMap.get(String(existingCr.id));
+            return typeof ptsOverride === 'number' ? { ...existingCr, points: ptsOverride } : existingCr;
           });
-          khadamDb.craftsmen = sanitizeServerCraftsmen([...supaCraftsmen, ...khadamDb.craftsmen]);
+          khadamDb.craftsmen = sanitizeServerCraftsmen(
+            [...refreshedExisting, ...supaCraftsmen],
+            khadamDb.deletedCraftsmanKeys
+          );
           saveKhadamDb();
         }
+      } else if (supaPointsMap.size > 0) {
+        khadamDb.craftsmen = sanitizeServerCraftsmen(
+          khadamDb.craftsmen.map((existingCr: any) => {
+            const ptsOverride = supaPointsMap.get(String(existingCr.id));
+            return typeof ptsOverride === 'number' ? { ...existingCr, points: ptsOverride } : existingCr;
+          }),
+          khadamDb.deletedCraftsmanKeys
+        );
+        saveKhadamDb();
       }
 
       // 2. Quota-Safe Firestore Check (at most once every 10 minutes, skipped on 429 cooldown)
@@ -1605,8 +1741,14 @@ https://khadam-dz-adua.vercel.app/`;
             }
           }
           if (fsRequests.length > 0 || fsCraftsmen.length > 0) {
-            khadamDb.requests = sanitizeServerRequests([...fsRequests, ...khadamDb.requests]);
-            khadamDb.craftsmen = sanitizeServerCraftsmen([...fsCraftsmen, ...khadamDb.craftsmen]);
+            khadamDb.requests = sanitizeServerRequests(
+              [...khadamDb.requests, ...fsRequests],
+              khadamDb.deletedRequestIds
+            );
+            khadamDb.craftsmen = sanitizeServerCraftsmen(
+              [...khadamDb.craftsmen, ...fsCraftsmen],
+              khadamDb.deletedCraftsmanKeys
+            );
             saveKhadamDb();
           }
         }
@@ -1657,13 +1799,19 @@ https://khadam-dz-adua.vercel.app/`;
     const incomingReqs = req.body?.requests;
     const incomingCrs = req.body?.craftsmen;
     if (Array.isArray(incomingReqs) && incomingReqs.length > 0) {
-      khadamDb.requests = sanitizeServerRequests([...incomingReqs, ...khadamDb.requests]);
+      khadamDb.requests = sanitizeServerRequests(
+        [...incomingReqs, ...khadamDb.requests],
+        khadamDb.deletedRequestIds
+      );
       await Promise.all(
         incomingReqs.slice(0, 20).map((r: any) => pushRequestToSupabaseFromServer(r).catch(() => false))
       );
     }
     if (Array.isArray(incomingCrs) && incomingCrs.length > 0) {
-      khadamDb.craftsmen = sanitizeServerCraftsmen([...incomingCrs, ...khadamDb.craftsmen]);
+      khadamDb.craftsmen = sanitizeServerCraftsmen(
+        [...incomingCrs, ...khadamDb.craftsmen],
+        khadamDb.deletedCraftsmanKeys
+      );
     }
     await executeBot30SecAllPhonesSync(String(req.body?.trigger || 'client_30s_push'));
     res.setHeader('Cache-Control', 'no-store');
@@ -2053,7 +2201,10 @@ https://khadam-dz-adua.vercel.app/`;
       // Persist verified real customer requests into khadamDb + Supabase
       if (realCustomerRequests.length > 0) {
         const newReqs = realCustomerRequests.map((x) => x.request);
-        khadamDb.requests = sanitizeServerRequests([...newReqs, ...khadamDb.requests]);
+        khadamDb.requests = sanitizeServerRequests(
+          [...newReqs, ...khadamDb.requests],
+          khadamDb.deletedRequestIds
+        );
         saveKhadamDb();
         await Promise.all(newReqs.slice(0, 15).map((r) => pushRequestToSupabaseFromServer(r).catch(() => false)));
       }
@@ -2241,6 +2392,10 @@ https://khadam-dz-adua.vercel.app/`;
   app.post(['/api/live-state/request', '/api/khadam-dz/requests'], async (req, res) => {
     const incoming = req.body?.request || req.body;
     if (incoming && incoming.id && incoming.title) {
+      const deletedSet = new Set<string>((khadamDb.deletedRequestIds || []).map(String));
+      if (deletedSet.has(String(incoming.id).trim())) {
+        return res.json({ success: true, skippedDeleted: true, count: khadamDb.requests.length });
+      }
       const serverNow = Date.now();
       const existingIdx = khadamDb.requests.findIndex((r) => r.id === incoming.id);
       const existingItem = existingIdx !== -1 ? khadamDb.requests[existingIdx] : null;
@@ -2278,6 +2433,66 @@ https://khadam-dz-adua.vercel.app/`;
       });
     }
     return res.status(400).json({ success: false, error: 'بيانات الطلب غير مكتملة' });
+  });
+
+  const handleServerDeleteRequest = async (rawId: string, bodyReq?: any) => {
+    const cleanId = String(rawId || bodyReq?.id || '').trim();
+    if (!cleanId) return false;
+    const existing = khadamDb.requests.find((r) => String(r.id) === cleanId) || bodyReq;
+    const delSet = new Set<string>((khadamDb.deletedRequestIds || []).map(String));
+    delSet.add(cleanId);
+    if (existing?.title) {
+      delSet.add(
+        `${String(existing.title).trim()}|${String(existing.wilaya || '').trim()}|${String(existing.craft || '').trim()}`
+      );
+    }
+    khadamDb.deletedRequestIds = Array.from(delSet).slice(-300);
+    khadamDb.requests = khadamDb.requests.filter((r) => String(r.id) !== cleanId);
+    saveKhadamDb();
+    broadcastSSE('request_deleted', { id: cleanId });
+
+    try {
+      const delRes = await fetch(
+        `${SERVER_SUPA_URL}/rest/v1/demandes?id=eq.${encodeURIComponent(cleanId)}`,
+        {
+          method: 'DELETE',
+          headers: { apikey: SERVER_SUPA_KEY, Authorization: `Bearer ${SERVER_SUPA_KEY}` }
+        }
+      ).catch(() => null);
+      if (!delRes || !delRes.ok) {
+        await fetch(
+          `${SERVER_SUPA_URL}/rest/v1/demandes?id=eq.${encodeURIComponent(cleanId)}`,
+          {
+            method: 'PATCH',
+            headers: {
+              apikey: SERVER_SUPA_KEY,
+              Authorization: `Bearer ${SERVER_SUPA_KEY}`,
+              'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({
+              status: 'completed',
+              title: 'طلب منتهي ومؤرشف',
+              desc: 'طلب محذوف ومؤرشف',
+              client_name: 'طلب منتهي ومؤرشف',
+              message: `طلب محذوف ومؤرشف\n<!--kdz:${JSON.stringify({ appId: cleanId, deleted: true, deletedAt: Date.now() })}-->`
+            })
+          }
+        ).catch(() => null);
+      }
+    } catch {
+      // ignore
+    }
+    return true;
+  };
+
+  app.post('/api/khadam-dz/requests/delete', async (req, res) => {
+    const ok = await handleServerDeleteRequest(String(req.body?.id || ''), req.body?.request || req.body);
+    return res.json({ success: ok, count: khadamDb.requests.length });
+  });
+
+  app.delete('/api/khadam-dz/requests/:id', async (req, res) => {
+    const ok = await handleServerDeleteRequest(String(req.params.id || ''));
+    return res.json({ success: ok, count: khadamDb.requests.length });
   });
 
   const KHADAM_MEDIA_DIR = '/tmp/khadam_media';
@@ -2332,6 +2547,7 @@ https://khadam-dz-adua.vercel.app/`;
     if (!cleanPhone || cleanPhone === '0551234567') return false;
     try {
       const ptsVal = Math.max(0, Math.floor(Number(craftsman.points ?? 50) || 50));
+      const mergedAdminMsgs = mergeServerAdminMessages(craftsman.adminMessages, []);
       const meta: Record<string, any> = {
         appId: craftsman.id,
         points: ptsVal,
@@ -2343,6 +2559,7 @@ https://khadam-dz-adua.vercel.app/`;
         ...(Array.isArray(craftsman.workPhotos)
           ? { workPhotos: craftsman.workPhotos.slice(0, 3) }
           : {}),
+        ...(mergedAdminMsgs.length > 0 ? { adminMessages: mergedAdminMsgs } : {}),
         ...(typeof craftsman.portfolioUpdatedAt === 'number'
           ? { portfolioUpdatedAt: craftsman.portfolioUpdatedAt }
           : {})
@@ -2488,16 +2705,37 @@ https://khadam-dz-adua.vercel.app/`;
 
   app.post(['/api/live-state/craftsman', '/api/khadam-dz/craftsmen'], async (req, res) => {
     const incoming = req.body?.craftsman || req.body;
+    const forceRestore = Boolean(req.body?.forceRestore);
     if (incoming && incoming.id && incoming.name) {
+      const incomingId = String(incoming.id).trim();
+      const normPhone = normalizePhoneServer(incoming.phone);
+      if (forceRestore) {
+        const delSet = new Set<string>((khadamDb.deletedCraftsmanKeys || []).map(String));
+        delSet.delete(incomingId);
+        if (normPhone.length >= 8) {
+          delSet.delete(`phone:${normPhone}`);
+          delSet.delete(`cr_${normPhone}`);
+        }
+        khadamDb.deletedCraftsmanKeys = Array.from(delSet);
+      } else if (isCraftsmanDeletedOnServer(incoming, khadamDb.deletedCraftsmanKeys)) {
+        return res.json({ success: true, skippedDeleted: true, count: khadamDb.craftsmen.length });
+      }
       const serverNow = Date.now();
-      const existingIdx = khadamDb.craftsmen.findIndex((c) => c.id === incoming.id);
+      const existingIdx = khadamDb.craftsmen.findIndex(
+        (c) =>
+          String(c.id) === incomingId ||
+          (normPhone.length >= 8 && normalizePhoneServer(c.phone) === normPhone)
+      );
       const existingCraftsman = existingIdx !== -1 ? khadamDb.craftsmen[existingIdx] : null;
-      // Preserve existing craftsman workPhotos unless incoming explicitly matches owner with non-empty photos (use /api/khadam-dz/portfolio for deletes/replacements)
+      // Preserve existing craftsman workPhotos & merge adminMessages cleanly
       const preservedPhotos = mergeWorkPhotosSafe(incoming.workPhotos, existingCraftsman?.workPhotos);
+      const mergedMsgs = mergeServerAdminMessages(existingCraftsman?.adminMessages, incoming.adminMessages);
       const stampedCraftsman = {
         ...(existingCraftsman || {}),
         ...incoming,
+        id: existingCraftsman ? existingCraftsman.id : incomingId,
         ...(preservedPhotos ? { workPhotos: preservedPhotos } : {}),
+        ...(mergedMsgs.length > 0 ? { adminMessages: mergedMsgs } : {}),
         portfolioUpdatedAt:
           Math.max(
             Number(existingCraftsman?.portfolioUpdatedAt || 0),
@@ -2526,11 +2764,108 @@ https://khadam-dz-adua.vercel.app/`;
     return res.status(400).json({ success: false, error: 'بيانات الحرفي غير مكتملة' });
   });
 
+  const handleServerDeleteCraftsman = async (rawId: string, bodyCraftsman?: any) => {
+    const cleanId = String(rawId || bodyCraftsman?.id || '').trim();
+    if (!cleanId && !bodyCraftsman?.phone) return false;
+    const existing =
+      khadamDb.craftsmen.find((c) => String(c.id) === cleanId) || bodyCraftsman;
+    const rawPhone = String(existing?.phone || bodyCraftsman?.phone || '').trim();
+    const normPhone = normalizePhoneServer(rawPhone);
+    const delSet = new Set<string>((khadamDb.deletedCraftsmanKeys || []).map(String));
+    if (cleanId) delSet.add(cleanId);
+    if (normPhone.length >= 8) {
+      delSet.add(`phone:${normPhone}`);
+      delSet.add(`cr_${normPhone}`);
+    }
+    khadamDb.deletedCraftsmanKeys = Array.from(delSet).slice(-300);
+    khadamDb.craftsmen = khadamDb.craftsmen.filter((c) => {
+      if (cleanId && String(c.id) === cleanId) return false;
+      if (normPhone.length >= 8 && normalizePhoneServer(c.phone) === normPhone) return false;
+      return true;
+    });
+    saveKhadamDb();
+    broadcastSSE('craftsman_deleted', { id: cleanId, phone: normPhone || rawPhone });
+
+    try {
+      const isUuidOrInt =
+        /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(cleanId) ||
+        /^\d+$/.test(cleanId);
+      let deletedInSupa = false;
+      if (cleanId && isUuidOrInt) {
+        const delRes = await fetch(
+          `${SERVER_SUPA_URL}/rest/v1/artisans?id=eq.${encodeURIComponent(cleanId)}`,
+          {
+            method: 'DELETE',
+            headers: { apikey: SERVER_SUPA_KEY, Authorization: `Bearer ${SERVER_SUPA_KEY}` }
+          }
+        ).catch(() => null);
+        if (delRes && delRes.ok) deletedInSupa = true;
+      }
+      if (rawPhone) {
+        const delByPhone = await fetch(
+          `${SERVER_SUPA_URL}/rest/v1/artisans?phone=eq.${encodeURIComponent(rawPhone)}`,
+          {
+            method: 'DELETE',
+            headers: { apikey: SERVER_SUPA_KEY, Authorization: `Bearer ${SERVER_SUPA_KEY}` }
+          }
+        ).catch(() => null);
+        if (delByPhone && delByPhone.ok) deletedInSupa = true;
+      }
+      if (normPhone && normPhone !== rawPhone) {
+        const delByNorm = await fetch(
+          `${SERVER_SUPA_URL}/rest/v1/artisans?phone=eq.${encodeURIComponent(normPhone)}`,
+          {
+            method: 'DELETE',
+            headers: { apikey: SERVER_SUPA_KEY, Authorization: `Bearer ${SERVER_SUPA_KEY}` }
+          }
+        ).catch(() => null);
+        if (delByNorm && delByNorm.ok) deletedInSupa = true;
+      }
+      if (!deletedInSupa && (rawPhone || (cleanId && isUuidOrInt))) {
+        const tombDesc = `حساب محذوف\n<!--kdz:${JSON.stringify({ appId: cleanId, deleted: true, status: 'archived', deletedAt: Date.now() })}-->`;
+        const filterQuery = cleanId && isUuidOrInt ? `id=eq.${encodeURIComponent(cleanId)}` : `phone=eq.${encodeURIComponent(rawPhone)}`;
+        await fetch(`${SERVER_SUPA_URL}/rest/v1/artisans?${filterQuery}`, {
+          method: 'PATCH',
+          headers: {
+            apikey: SERVER_SUPA_KEY,
+            Authorization: `Bearer ${SERVER_SUPA_KEY}`,
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({ is_active: false, description: tombDesc })
+        }).catch(() => null);
+      }
+    } catch {
+      // ignore
+    }
+    return true;
+  };
+
+  app.post('/api/khadam-dz/craftsmen/delete', async (req, res) => {
+    const ok = await handleServerDeleteCraftsman(
+      String(req.body?.id || ''),
+      req.body?.craftsman || req.body
+    );
+    return res.json({ success: ok, count: khadamDb.craftsmen.length });
+  });
+
+  app.delete('/api/khadam-dz/craftsmen/:id', async (req, res) => {
+    const ok = await handleServerDeleteCraftsman(String(req.params.id || ''));
+    return res.json({ success: ok, count: khadamDb.craftsmen.length });
+  });
+
   app.post('/api/khadam-dz/sync', (req, res) => {
     const { requests, craftsmen, ratings, complaints, pendingRecharges, broadcasts } = req.body || {};
-    if (Array.isArray(requests)) khadamDb.requests = sanitizeServerRequests([...requests, ...khadamDb.requests]);
+    if (Array.isArray(requests)) {
+      khadamDb.requests = sanitizeServerRequests(
+        [...requests, ...khadamDb.requests],
+        khadamDb.deletedRequestIds
+      );
+    }
     if (Array.isArray(craftsmen)) {
-      khadamDb.craftsmen = sanitizeServerCraftsmen([...khadamDb.craftsmen, ...craftsmen]);
+      khadamDb.craftsmen = sanitizeServerCraftsmen(
+        [...khadamDb.craftsmen, ...craftsmen],
+        khadamDb.deletedCraftsmanKeys
+      );
     }
     if (Array.isArray(ratings)) khadamDb.ratings = ratings;
     if (Array.isArray(complaints)) khadamDb.complaints = complaints;
@@ -2852,6 +3187,24 @@ https://khadam-dz-adua.vercel.app/`;
           titleAr: '6. ملف الأنواع والإعدادات (officialRip & PlatformSettings)',
           githubEditUrl:
             'https://github.com/chifablida-create/khadam-dz/edit/main/src/types/index.ts'
+        },
+        {
+          path: 'src/firebase.ts',
+          titleAr: '7. ★ مزامنة Firestore وحفظ البيانات السحابي (src/firebase.ts)',
+          githubEditUrl:
+            'https://github.com/chifablida-create/khadam-dz/edit/main/src/firebase.ts'
+        },
+        {
+          path: 'src/hooks/useKeepAlive.ts',
+          titleAr: '8. ★ حلقة المزامنة كل 30 ثانية ومنع التكرار (src/hooks/useKeepAlive.ts)',
+          githubEditUrl:
+            'https://github.com/chifablida-create/khadam-dz/edit/main/src/hooks/useKeepAlive.ts'
+        },
+        {
+          path: 'src/supabase.d.ts',
+          titleAr: '9. تعريفات TypeScript لملف Supabase (src/supabase.d.ts)',
+          githubEditUrl:
+            'https://github.com/chifablida-create/khadam-dz/edit/main/src/supabase.d.ts'
         }
       ];
 
@@ -2896,6 +3249,53 @@ https://khadam-dz-adua.vercel.app/`;
       });
     } catch (err: any) {
       res.status(500).json({ success: false, error: err?.message || 'Failed to read real workspace files' });
+    }
+  });
+
+  // 1b. Full Real Project Files Bundle as Base64 JSON for Direct Browser-to-GitHub Push (even from Vercel)
+  app.get('/api/github/real-bundle', (_req, res) => {
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    try {
+      const realFiles = collectRealProjectFiles(__dirname);
+      const fileMap = new Map<string, { path: string; contentBase64: string; isBinary: boolean }>();
+
+      for (const file of realFiles) {
+        const contentBuffer = fs.readFileSync(file.fullPath);
+        fileMap.set(file.relativePath, {
+          path: file.relativePath,
+          contentBase64: contentBuffer.toString('base64'),
+          isBinary: file.isBinary
+        });
+      }
+
+      const rootPwaIcons = [
+        'icon.svg',
+        'icon-512x512.png',
+        'pwa-192x192.png',
+        'pwa-512x512.png',
+        'pwa-maskable-512x512.png',
+        'apple-touch-icon.png',
+        'favicon.png'
+      ];
+      for (const pwaFile of rootPwaIcons) {
+        const pwaFullPath = path.join(__dirname, 'public', pwaFile);
+        if (fs.existsSync(pwaFullPath)) {
+          const buf = fs.readFileSync(pwaFullPath);
+          fileMap.set(pwaFile, {
+            path: pwaFile,
+            contentBase64: buf.toString('base64'),
+            isBinary: true
+          });
+        }
+      }
+
+      res.json({
+        success: true,
+        totalFiles: fileMap.size,
+        files: Array.from(fileMap.values())
+      });
+    } catch (err: any) {
+      res.status(500).json({ success: false, error: err?.message || 'Failed to build real project bundle' });
     }
   });
 
@@ -3038,34 +3438,18 @@ https://khadam-dz-adua.vercel.app/`;
       const isKhadamRepo = repoName.toLowerCase().includes('khadam');
       const standaloneHtml = isKhadamRepo ? '' : buildSelfContainedGitHubHtml(__dirname);
 
-      // Step 5: Create Git Blobs for every real file on disk
+      // Step 5: Create Git Blobs in parallel batches for speed (avoids mobile/proxy timeouts)
       const treeItems: Array<{ path: string; mode: string; type: string; sha: string }> = [];
       let workflowSkipped = false;
 
+      const blobTasks: Array<{ path: string; base64: string }> = [];
       for (const file of realFiles) {
         const targetPath =
           !isKhadamRepo && file.relativePath === 'index.html' && standaloneHtml
             ? 'index.vite.html'
             : file.relativePath;
         const contentBuffer = fs.readFileSync(file.fullPath);
-        const blobRes = await fetch(`https://api.github.com/repos/${owner}/${repoName}/git/blobs`, {
-          method: 'POST',
-          headers: ghHeaders,
-          body: JSON.stringify({
-            content: contentBuffer.toString('base64'),
-            encoding: 'base64'
-          })
-        });
-
-        if (blobRes.ok) {
-          const blobData: any = await blobRes.json();
-          treeItems.push({
-            path: targetPath,
-            mode: '100644',
-            type: 'blob',
-            sha: blobData.sha
-          });
-        }
+        blobTasks.push({ path: targetPath, base64: contentBuffer.toString('base64') });
       }
 
       // Push clean config files so both GitHub Actions (chifablida-create.github.io/khadam-dz) & Vercel build the real React app from src/
@@ -3090,32 +3474,12 @@ https://khadam-dz-adua.vercel.app/`;
             { path: 'sw.js', content: buildCleanServiceWorkerJs() }
           ];
 
+      const taskMap = new Map<string, string>();
+      for (const t of blobTasks) taskMap.set(t.path, t.base64);
       for (const item of repoCoreFiles) {
-        const b64 = Buffer.from(item.content, 'utf-8').toString('base64');
-        const blobRes = await fetch(`https://api.github.com/repos/${owner}/${repoName}/git/blobs`, {
-          method: 'POST',
-          headers: ghHeaders,
-          body: JSON.stringify({
-            content: b64,
-            encoding: 'base64'
-          })
-        });
-        if (blobRes.ok) {
-          const blobData: any = await blobRes.json();
-          const existingIdx = treeItems.findIndex((t) => t.path === item.path);
-          if (existingIdx !== -1) {
-            treeItems.splice(existingIdx, 1);
-          }
-          treeItems.push({
-            path: item.path,
-            mode: '100644',
-            type: 'blob',
-            sha: blobData.sha
-          });
-        }
+        taskMap.set(item.path, Buffer.from(item.content, 'utf-8').toString('base64'));
       }
 
-      // Also mirror public PWA icons to root `/` for GitHub Pages compatibility
       const rootPwaIcons = [
         'icon.svg',
         'icon-512x512.png',
@@ -3128,28 +3492,34 @@ https://khadam-dz-adua.vercel.app/`;
       for (const pwaFile of rootPwaIcons) {
         const pwaFullPath = path.join(__dirname, 'public', pwaFile);
         if (fs.existsSync(pwaFullPath)) {
-          const buf = fs.readFileSync(pwaFullPath);
-          const bRes = await fetch(`https://api.github.com/repos/${owner}/${repoName}/git/blobs`, {
-            method: 'POST',
-            headers: ghHeaders,
-            body: JSON.stringify({
-              content: buf.toString('base64'),
-              encoding: 'base64'
-            })
-          });
-          if (bRes.ok) {
-            const bData: any = await bRes.json();
-            const existingIdx = treeItems.findIndex((t) => t.path === pwaFile);
-            if (existingIdx !== -1) {
-              treeItems.splice(existingIdx, 1);
+          taskMap.set(pwaFile, fs.readFileSync(pwaFullPath).toString('base64'));
+        }
+      }
+
+      const uniqueBlobTasks = Array.from(taskMap.entries()).map(([p, b64]) => ({ path: p, base64: b64 }));
+      const BATCH_SIZE = 10;
+      for (let i = 0; i < uniqueBlobTasks.length; i += BATCH_SIZE) {
+        const batch = uniqueBlobTasks.slice(i, i + BATCH_SIZE);
+        const batchResults = await Promise.all(
+          batch.map(async (task) => {
+            try {
+              const bRes = await fetch(`https://api.github.com/repos/${owner}/${repoName}/git/blobs`, {
+                method: 'POST',
+                headers: ghHeaders,
+                body: JSON.stringify({ content: task.base64, encoding: 'base64' })
+              });
+              if (!bRes.ok) return null;
+              const bData: any = await bRes.json();
+              return bData?.sha
+                ? { path: task.path, mode: '100644', type: 'blob', sha: String(bData.sha) }
+                : null;
+            } catch {
+              return null;
             }
-            treeItems.push({
-              path: pwaFile,
-              mode: '100644',
-              type: 'blob',
-              sha: bData.sha
-            });
-          }
+          })
+        );
+        for (const item of batchResults) {
+          if (item) treeItems.push(item);
         }
       }
 

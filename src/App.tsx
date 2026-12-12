@@ -32,6 +32,8 @@ import {
   getKhadamApiBase,
   hasLocalExpressBackend,
   markRequestDeletedPermanently,
+  markCraftsmanDeletedPermanently,
+  clearKeepAliveCraftsmanDeletedFlag,
   isFakeOrDeletedRequestItem,
   pushCraftsmanToFirestoreRest
 } from './hooks/useKeepAlive';
@@ -43,6 +45,8 @@ import {
   saveRechargeToFirestore,
   saveRatingToFirestore,
   deleteRequestFromFirestore,
+  deleteCraftsmanFromFirestore,
+  clearFirestoreCraftsmanDeletedFlag,
   saveCraftsmanPortfolioSlotToFirestore,
   subscribeToKhadamFirestore
 } from './firebase';
@@ -53,11 +57,16 @@ import {
 import {
   fetchDemandesFromSupabase,
   fetchArtisansFromSupabase,
+  fetchArtisanByPhoneFromSupabase,
   saveDemandeToSupabase,
   saveArtisanToSupabase,
   savePointsToSupabase,
   syncCraftsmanPointsToSupabase,
   deleteDemandeFromSupabase,
+  deleteArtisanFromSupabase,
+  isRequestDeleted,
+  isCraftsmanDeleted,
+  mergeAdminMessagesLists,
   subscribeToSupabaseRealtime,
   runLiveSupabaseBotReply,
   isCraftsmanAdInCustomerFeed,
@@ -142,7 +151,11 @@ export function isRealRegisteredCraftsman(u: CraftsmanUser | null | undefined): 
 function sanitizeRequestsTimestamps(list: RequestItem[]): RequestItem[] {
   if (!Array.isArray(list)) {
     return INITIAL_REQUESTS.filter(
-      (r) => !isFakeOrDeletedRequestItem(r) && !DEMO_SEED_CARD_IDS.has(r.id) && !isCraftsmanAdInCustomerFeed(r)
+      (r) =>
+        !isRequestDeleted(r) &&
+        !isFakeOrDeletedRequestItem(r) &&
+        !DEMO_SEED_CARD_IDS.has(r.id) &&
+        !isCraftsmanAdInCustomerFeed(r)
     );
   }
   const seenIds = new Set<string>();
@@ -158,6 +171,7 @@ function sanitizeRequestsTimestamps(list: RequestItem[]): RequestItem[] {
       titleStr.includes('حرفي معتمد متاح') ||
       descStr.includes('متوفر حالياً لتنفيذ أشغال') ||
       titleStr.includes('أحمد - سباك محترف') ||
+      isRequestDeleted(item) ||
       isFakeOrDeletedRequestItem(item) ||
       isCraftsmanAdInCustomerFeed(item)
     ) {
@@ -190,10 +204,10 @@ function sanitizeRequestsTimestamps(list: RequestItem[]): RequestItem[] {
 function mergeRequestsLists(serverList: RequestItem[], localList: RequestItem[]): RequestItem[] {
   const byId = new Map<string, RequestItem>();
   for (const item of localList) {
-    if (item && item.id) byId.set(item.id, item);
+    if (item && item.id && !isRequestDeleted(item)) byId.set(item.id, item);
   }
   for (const item of serverList) {
-    if (item && item.id) {
+    if (item && item.id && !isRequestDeleted(item)) {
       const prev = byId.get(item.id);
       if (prev) {
         const isAgreedMerged =
@@ -258,13 +272,27 @@ function mergeRequestsLists(serverList: RequestItem[], localList: RequestItem[])
   return sanitizeRequestsTimestamps(Array.from(byId.values()));
 }
 
-function mergeCraftsmanPairSafe(prev: CraftsmanUser | undefined, next: CraftsmanUser): CraftsmanUser {
+function normalizeCraftsmanRecord(c: CraftsmanUser): CraftsmanUser {
+  const cleanCraft = !c.craft || c.craft === 'سباك' ? 'بلومبي' : c.craft;
+  const cleanName = String(c.name || 'حرفي معتمد').replace(/أحمد - سباك محترف/g, 'أحمد - بلومبي محترف');
+  const cleanBio = String(c.bio || '').replace(/سباك/g, 'بلومبي');
+  return {
+    ...c,
+    name: cleanName,
+    craft: cleanCraft,
+    ...(cleanBio ? { bio: cleanBio } : {})
+  };
+}
+
+function mergeCraftsmanPairSafe(prev: CraftsmanUser | undefined, rawNext: CraftsmanUser): CraftsmanUser {
+  const next = normalizeCraftsmanRecord(rawNext);
   if (!prev) return next;
-  const prevTs = Number(prev.portfolioUpdatedAt || 0);
+  const cleanPrev = normalizeCraftsmanRecord(prev);
+  const prevTs = Number(cleanPrev.portfolioUpdatedAt || 0);
   const nextTs = Number(next.portfolioUpdatedAt || 0);
   const nextHasPhotos = Array.isArray(next.workPhotos);
-  const prevHasPhotos = Array.isArray(prev.workPhotos) && prev.workPhotos.length > 0;
-  let mergedPhotos = prev.workPhotos;
+  const prevHasPhotos = Array.isArray(cleanPrev.workPhotos) && cleanPrev.workPhotos.length > 0;
+  let mergedPhotos = cleanPrev.workPhotos;
 
   if (nextHasPhotos) {
     if (next.workPhotos!.length > 0 && (!prevHasPhotos || nextTs >= prevTs)) {
@@ -274,26 +302,77 @@ function mergeCraftsmanPairSafe(prev: CraftsmanUser | undefined, next: Craftsman
     }
   }
 
+  const preferPrevId =
+    DEMO_SEED_CRAFTSMAN_IDS.has(String(next.id)) && !DEMO_SEED_CRAFTSMAN_IDS.has(String(cleanPrev.id));
+  const resolvedId = preferPrevId ? cleanPrev.id : next.id;
+  // Never let a static demo seed overwrite a real/live points balance
+  const resolvedPoints =
+    DEMO_SEED_CRAFTSMAN_IDS.has(String(rawNext.id)) &&
+    rawNext.points === 850 &&
+    typeof cleanPrev.points === 'number' &&
+    cleanPrev.points !== 850
+      ? cleanPrev.points
+      : typeof next.points === 'number'
+      ? next.points
+      : cleanPrev.points;
+
+  const mergedAdminMessages = mergeAdminMessagesLists(cleanPrev.adminMessages, next.adminMessages);
+
   return {
-    ...prev,
+    ...cleanPrev,
     ...next,
+    id: resolvedId,
+    points: resolvedPoints,
     workPhotos: mergedPhotos,
-    portfolioUpdatedAt: Math.max(prevTs, nextTs) || undefined
+    portfolioUpdatedAt: Math.max(prevTs, nextTs) || undefined,
+    ...(mergedAdminMessages.length > 0 ? { adminMessages: mergedAdminMessages } : {})
   };
 }
 
 function mergeCraftsmenLists(serverList: CraftsmanUser[], localList: CraftsmanUser[]): CraftsmanUser[] {
-  const byId = new Map<string, CraftsmanUser>();
-  for (const c of INITIAL_CRAFTSMEN) {
-    byId.set(c.id, c);
+  const byKey = new Map<string, CraftsmanUser>();
+  const upsert = (rawC: CraftsmanUser | null | undefined) => {
+    if (!rawC || !rawC.id || isCraftsmanDeleted(rawC) || rawC.status === 'archived') return;
+    const c = normalizeCraftsmanRecord(rawC);
+    const normPhone = normalizePhoneDigits(c.phone);
+    const key = normPhone.length >= 8 ? `phone:${normPhone}` : `id:${c.id}`;
+    const existing = byKey.get(key) || (normPhone.length >= 8 ? byKey.get(`id:${c.id}`) : undefined);
+    byKey.set(key, mergeCraftsmanPairSafe(existing, c));
+  };
+
+  for (const c of INITIAL_CRAFTSMEN) upsert(c);
+  for (const c of localList) upsert(c);
+  for (const c of serverList) upsert(c);
+
+  const seenIds = new Set<string>();
+  const result: CraftsmanUser[] = [];
+  for (const item of byKey.values()) {
+    if (seenIds.has(item.id) || isCraftsmanDeleted(item) || item.status === 'archived') continue;
+    seenIds.add(item.id);
+    result.push(item);
   }
-  for (const c of localList) {
-    if (c && c.id) byId.set(c.id, mergeCraftsmanPairSafe(byId.get(c.id), c));
+  return result;
+}
+
+function readLocalArray<T>(key: string, fallback: T[]): T[] {
+  if (typeof window === 'undefined' || !window.localStorage) return fallback;
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) && parsed.length > 0 ? (parsed as T[]) : fallback;
+  } catch {
+    return fallback;
   }
-  for (const c of serverList) {
-    if (c && c.id) byId.set(c.id, mergeCraftsmanPairSafe(byId.get(c.id), c));
+}
+
+function writeLocalArray<T>(key: string, items: T[]): void {
+  if (typeof window === 'undefined' || !window.localStorage) return;
+  try {
+    window.localStorage.setItem(key, JSON.stringify(items.slice(0, 150)));
+  } catch {
+    // ignore storage errors
   }
-  return Array.from(byId.values());
 }
 
 export default function App() {
@@ -320,12 +399,24 @@ export default function App() {
   const [isLoadingLiveDb, setIsLoadingLiveDb] = useState<boolean>(false);
   const [lastSyncedAt, setLastSyncedAt] = useState<number | null>(null);
   const [revealedPhones, setRevealedPhones] = useState<string[]>([]);
-  const [ratings, setRatings] = useState<RatingItem[]>(INITIAL_RATINGS);
-  const [complaints, setComplaints] = useState<ComplaintItem[]>(INITIAL_COMPLAINTS);
-  const [pendingRecharges, setPendingRecharges] = useState<PendingRecharge[]>(INITIAL_PENDING_RECHARGES);
-  const [pointLogs, setPointLogs] = useState<PointLog[]>([]);
-  const [chatThreads, setChatThreads] = useState<ChatThread[]>(INITIAL_CHATS);
-  const [broadcasts, setBroadcasts] = useState<BroadcastNotification[]>(INITIAL_BROADCASTS);
+  const [ratings, setRatings] = useState<RatingItem[]>(() =>
+    readLocalArray<RatingItem>('kdz_saved_ratings_v1', INITIAL_RATINGS)
+  );
+  const [complaints, setComplaints] = useState<ComplaintItem[]>(() =>
+    readLocalArray<ComplaintItem>('kdz_saved_complaints_v1', INITIAL_COMPLAINTS)
+  );
+  const [pendingRecharges, setPendingRecharges] = useState<PendingRecharge[]>(() =>
+    readLocalArray<PendingRecharge>('kdz_saved_recharges_v1', INITIAL_PENDING_RECHARGES)
+  );
+  const [pointLogs, setPointLogs] = useState<PointLog[]>(() =>
+    readLocalArray<PointLog>('kdz_saved_point_logs_v1', [])
+  );
+  const [chatThreads, setChatThreads] = useState<ChatThread[]>(() =>
+    readLocalArray<ChatThread>('kdz_saved_chat_threads_v1', INITIAL_CHATS)
+  );
+  const [broadcasts, setBroadcasts] = useState<BroadcastNotification[]>(() =>
+    readLocalArray<BroadcastNotification>('kdz_saved_broadcasts_v1', INITIAL_BROADCASTS)
+  );
   const [notifications, setNotifications] = useState<AppNotification[]>(INITIAL_NOTIFICATIONS);
   const [settings, setSettings] = useState<PlatformSettings>({
     adminPhone: '0550 00 11 22',
@@ -373,6 +464,38 @@ export default function App() {
     setIsAdminLoginOpen(true);
   };
 
+  // Persist key user-generated lists to localStorage safely so refreshes never lose them offline
+  useEffect(() => {
+    writeLocalArray('kdz_saved_ratings_v1', ratings);
+  }, [ratings]);
+
+  useEffect(() => {
+    writeLocalArray('kdz_saved_recharges_v1', pendingRecharges);
+  }, [pendingRecharges]);
+
+  useEffect(() => {
+    writeLocalArray('kdz_saved_point_logs_v1', pointLogs);
+  }, [pointLogs]);
+
+  useEffect(() => {
+    writeLocalArray('kdz_saved_complaints_v1', complaints);
+  }, [complaints]);
+
+  useEffect(() => {
+    writeLocalArray('kdz_saved_chat_threads_v1', chatThreads);
+  }, [chatThreads]);
+
+  useEffect(() => {
+    writeLocalArray('kdz_saved_broadcasts_v1', broadcasts);
+  }, [broadcasts]);
+
+  const craftsmenRef = useRef<CraftsmanUser[]>(craftsmen);
+  useEffect(() => {
+    craftsmenRef.current = craftsmen;
+  }, [craftsmen]);
+
+  const seenAdminMsgIdsRef = useRef<Set<string>>(new Set());
+
   // Restore active registered craftsman session on load unless user explicitly logged out
   useEffect(() => {
     try {
@@ -380,7 +503,12 @@ export default function App() {
       const rawBound = localStorage.getItem('kdz_bound_single_craftsman_v1');
       if (!rawBound) return;
       const parsedBound = JSON.parse(rawBound) as CraftsmanWithReveals | null;
-      if (!parsedBound || !isRealRegisteredCraftsman(parsedBound)) return;
+      if (!parsedBound || !isRealRegisteredCraftsman(parsedBound) || isCraftsmanDeleted(parsedBound)) return;
+      if (Array.isArray(parsedBound.adminMessages)) {
+        for (const m of parsedBound.adminMessages) {
+          if (m?.id) seenAdminMsgIdsRef.current.add(m.id);
+        }
+      }
       const hydratedCraft = !parsedBound.craft || parsedBound.craft === 'سباك' ? 'بلومبي' : parsedBound.craft;
       const hydratedUser: CraftsmanUser = { ...parsedBound, craft: hydratedCraft, isVerified: true };
       setCurrentUser(hydratedUser);
@@ -389,13 +517,78 @@ export default function App() {
         setRevealedPhones(parsedBound.revealedPhones.map(String));
       }
       setUserMode('craftsman');
+
+      // Also silently verify latest cloud balance & profile for this returning craftsman across all 7,000+ rows
+      fetchArtisanByPhoneFromSupabase(hydratedUser.phone)
+        .then((cloudCr) => {
+          if (cloudCr && !isCraftsmanDeleted(cloudCr)) {
+            setCraftsmen((prev) => mergeCraftsmenLists([cloudCr], prev));
+          }
+        })
+        .catch(() => {});
     } catch {
       // ignore storage errors
     }
   }, []);
 
-  // Automatically keep currentUser's points, revealedPhones & portfolio in sync with Supabase artisans list across all phones
+  // Automatically keep currentUser's points, revealedPhones, portfolio & direct adminMessages in sync across devices
   useEffect(() => {
+    // 1. Keep chatThreads synced with craftsmen.adminMessages and prune deleted craftsmen threads
+    setChatThreads((prevThreads) => {
+      let changed = false;
+      const nextThreads = prevThreads.filter((t) => {
+        const deleted = isCraftsmanDeleted({
+          id: t.craftsmanId,
+          phone: t.phone,
+          name: t.craftsmanName
+        });
+        if (deleted) changed = true;
+        return !deleted;
+      });
+
+      for (const cr of craftsmen) {
+        const msgs = Array.isArray(cr.adminMessages) ? cr.adminMessages : [];
+        if (msgs.length === 0) continue;
+        const normCrPhone = normalizePhoneDigits(cr.phone);
+        const idx = nextThreads.findIndex(
+          (t) =>
+            t.craftsmanId === cr.id ||
+            t.id === `thread_${cr.id}` ||
+            (normCrPhone.length >= 8 && normalizePhoneDigits(t.phone) === normCrPhone)
+        );
+        if (idx >= 0) {
+          const existing = nextThreads[idx];
+          const merged = mergeAdminMessagesLists(existing.messages, msgs);
+          if (
+            merged.length !== existing.messages.length ||
+            merged.some((m, i) => existing.messages[i]?.id !== m.id)
+          ) {
+            nextThreads[idx] = {
+              ...existing,
+              craftsmanId: cr.id,
+              craftsmanName: cr.name || existing.craftsmanName,
+              craft: cr.craft || existing.craft,
+              phone: cr.phone || existing.phone,
+              messages: merged
+            };
+            changed = true;
+          }
+        } else {
+          nextThreads.unshift({
+            id: `thread_${cr.id}`,
+            craftsmanId: cr.id,
+            craftsmanName: cr.name,
+            craft: cr.craft,
+            phone: cr.phone,
+            messages: msgs
+          });
+          changed = true;
+        }
+      }
+
+      return changed ? [...nextThreads] : prevThreads;
+    });
+
     if (!currentUser || !isRealRegisteredCraftsman(currentUser)) return;
     const myPhone = normalizePhoneDigits(currentUser.phone);
     const matched = craftsmen.find(
@@ -415,8 +608,42 @@ export default function App() {
         Array.isArray(matched.workPhotos) &&
         (matchedPortTs > currentPortTs ||
           ((currentUser.workPhotos?.length || 0) === 0 && matched.workPhotos.length > 0));
+      const mergedAdminMsgs = mergeAdminMessagesLists(currentUser.adminMessages, matched.adminMessages);
+      const currentMsgLen = currentUser.adminMessages?.length || 0;
+      const hasNewAdminMsgs =
+        mergedAdminMsgs.length > currentMsgLen ||
+        mergedAdminMsgs.some((m, i) => currentUser.adminMessages?.[i]?.id !== m.id);
 
-      if (nextPts !== null || shouldSyncPortfolio) {
+      if (hasNewAdminMsgs) {
+        const latestIncoming = [...mergedAdminMsgs]
+          .reverse()
+          .find((m) => (m.sender === 'admin' || m.sender === 'bot') && !seenAdminMsgIdsRef.current.has(m.id));
+        for (const m of mergedAdminMsgs) {
+          if (m?.id) seenAdminMsgIdsRef.current.add(m.id);
+        }
+        if (latestIncoming) {
+          const notifItem: AppNotification = {
+            id: `notif_adm_${latestIncoming.id}`,
+            type: 'system',
+            title: '💬 رسالة جديدة من إدارة خدّام DZ',
+            message: latestIncoming.text,
+            createdAt: latestIncoming.ts || Date.now(),
+            read: false
+          };
+          setNotifications((prev) =>
+            prev.some((n) => n.id === notifItem.id) ? prev : [notifItem, ...prev]
+          );
+          setActiveToast({
+            id: notifItem.id,
+            title: notifItem.title,
+            message: notifItem.message,
+            type: 'system'
+          });
+          playCraftsmanAlertSound();
+        }
+      }
+
+      if (nextPts !== null || shouldSyncPortfolio || hasNewAdminMsgs) {
         if (nextPts !== null) setPoints(nextPts);
         setCurrentUser((prev) => {
           if (!prev) return prev;
@@ -428,7 +655,8 @@ export default function App() {
                   workPhotos: matched.workPhotos,
                   portfolioUpdatedAt: matched.portfolioUpdatedAt || Date.now()
                 }
-              : {})
+              : {}),
+            ...(hasNewAdminMsgs ? { adminMessages: mergedAdminMsgs } : {})
           };
           try {
             localStorage.setItem('kdz_bound_single_craftsman_v1', JSON.stringify(updated));
@@ -1011,9 +1239,12 @@ export default function App() {
     setIsLoadingLiveDb(true);
     try {
       const apiBase = getKhadamApiBase();
-      const [supaDemandes, supaArtisans, serverRes] = await Promise.all([
+      const [supaDemandes, supaArtisans, supaCurrentCr, serverRes] = await Promise.all([
         fetchDemandesFromSupabase(),
-        fetchArtisansFromSupabase(),
+        fetchArtisansFromSupabase(silent ? 1 : 2),
+        currentUser && isRealRegisteredCraftsman(currentUser)
+          ? fetchArtisanByPhoneFromSupabase(currentUser.phone).catch(() => null)
+          : Promise.resolve(null),
         hasLocalExpressBackend()
           ? fetch(`${apiBase}/api/khadam-dz/state`, { cache: 'no-store' }).catch(() => null)
           : Promise.resolve(null)
@@ -1045,6 +1276,7 @@ export default function App() {
 
       const combinedCraftsmen = [
         ...(Array.isArray(supaArtisans) ? supaArtisans : []),
+        ...(supaCurrentCr ? [supaCurrentCr] : []),
         ...serverCraftsmen
       ];
       if (combinedCraftsmen.length > 0) {
@@ -1416,25 +1648,29 @@ export default function App() {
     }
 
     saveArtisanToSupabase(updatedUser, revealedPhones).catch(() => {});
-    saveCraftsmanToFirestore(updatedUser).catch(() => {});
-    saveCraftsmanPortfolioSlotToFirestore(
-      action === 'delete'
-        ? {
-            craftsmanId,
-            slotIndex,
-            isClearedByOwner: true,
-            caption: '',
-            createdAt: existingSlot?.createdAt || nowTs
-          }
-        : {
-            craftsmanId,
-            slotIndex,
-            mediaUrl: savedSlotObj?.mediaUrl,
-            caption: savedSlotObj?.caption || '',
-            isClearedByOwner: false,
-            createdAt: savedSlotObj?.createdAt || nowTs
-          }
-    ).catch(() => {});
+    try {
+      await saveCraftsmanToFirestore(updatedUser);
+      await saveCraftsmanPortfolioSlotToFirestore(
+        action === 'delete'
+          ? {
+              craftsmanId,
+              slotIndex,
+              isClearedByOwner: true,
+              caption: '',
+              createdAt: existingSlot?.createdAt || nowTs
+            }
+          : {
+              craftsmanId,
+              slotIndex,
+              mediaUrl: savedSlotObj?.mediaUrl,
+              caption: savedSlotObj?.caption || '',
+              isClearedByOwner: false,
+              createdAt: savedSlotObj?.createdAt || nowTs
+            }
+      );
+    } catch {
+      // Firestore notice handled inside helper
+    }
 
     if (action === 'delete') {
       showSyncToast('✓ تم حذف الصورة من معرض أعمالك (لا يمكن لأي طرف آخر حذف صورك)');
@@ -1536,26 +1772,175 @@ export default function App() {
     return () => clearInterval(autoBotInterval);
   }, [settings.botAutoApproveReceipts, currentUser, revealedPhones]);
 
+  const sendAdminMessageToCraftsman = (
+    threadOrCraftsmanId: string,
+    text: string,
+    sender: 'admin' | 'bot' = 'admin'
+  ) => {
+    const cleanText = String(text || '').trim();
+    if (!cleanText || !threadOrCraftsmanId) return;
+
+    const existingThread = chatThreads.find(
+      (t) => t.id === threadOrCraftsmanId || t.craftsmanId === threadOrCraftsmanId
+    );
+    const rawCandidateId = (existingThread?.craftsmanId || threadOrCraftsmanId).replace(/^thread_/, '');
+    const threadNormPhone = normalizePhoneDigits(existingThread?.phone);
+    const targetCraftsman = craftsmenRef.current.find(
+      (c) =>
+        c.id === rawCandidateId ||
+        c.id === threadOrCraftsmanId ||
+        (threadNormPhone.length >= 8 && normalizePhoneDigits(c.phone) === threadNormPhone)
+    );
+
+    const resolvedCraftsmanId = targetCraftsman?.id || rawCandidateId;
+    const resolvedName = targetCraftsman?.name || existingThread?.craftsmanName || 'حرفي خدّام DZ';
+    const resolvedCraft = targetCraftsman?.craft || existingThread?.craft || 'بلومبي';
+    const resolvedPhone = targetCraftsman?.phone || existingThread?.phone || '';
+
+    const newMsg = {
+      id: `m_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      sender,
+      text: cleanText,
+      ts: Date.now()
+    };
+    seenAdminMsgIdsRef.current.add(newMsg.id);
+
+    setChatThreads((prev) => {
+      const idx = prev.findIndex(
+        (t) =>
+          t.id === threadOrCraftsmanId ||
+          t.craftsmanId === resolvedCraftsmanId ||
+          t.id === `thread_${resolvedCraftsmanId}`
+      );
+      if (idx >= 0) {
+        return prev.map((t, i) =>
+          i === idx
+            ? {
+                ...t,
+                craftsmanName: resolvedName,
+                craft: resolvedCraft,
+                phone: resolvedPhone || t.phone,
+                messages: mergeAdminMessagesLists(t.messages, [newMsg])
+              }
+            : t
+        );
+      }
+      return [
+        {
+          id: `thread_${resolvedCraftsmanId}`,
+          craftsmanId: resolvedCraftsmanId,
+          craftsmanName: resolvedName,
+          craft: resolvedCraft,
+          phone: resolvedPhone,
+          messages: [newMsg]
+        },
+        ...prev
+      ];
+    });
+
+    if (targetCraftsman) {
+      const nextAdminMessages = mergeAdminMessagesLists(targetCraftsman.adminMessages, [newMsg]);
+      const updatedCraftsman: CraftsmanUser = {
+        ...targetCraftsman,
+        adminMessages: nextAdminMessages
+      };
+      setCraftsmen((prev) =>
+        prev.map((c) => (c.id === updatedCraftsman.id ? updatedCraftsman : c))
+      );
+
+      if (
+        currentUser &&
+        (currentUser.id === updatedCraftsman.id ||
+          (normalizePhoneDigits(currentUser.phone).length >= 8 &&
+            normalizePhoneDigits(currentUser.phone) === normalizePhoneDigits(updatedCraftsman.phone)))
+      ) {
+        const updatedCur: CraftsmanUser = { ...currentUser, adminMessages: nextAdminMessages };
+        setCurrentUser(updatedCur);
+        try {
+          localStorage.setItem('kdz_bound_single_craftsman_v1', JSON.stringify(updatedCur));
+        } catch {
+          // ignore
+        }
+      }
+
+      saveArtisanToSupabase(updatedCraftsman, revealedPhones).catch(() => {});
+      saveCraftsmanToFirestore(updatedCraftsman).catch(() => {});
+      pushCraftsmanToFirestoreRest(updatedCraftsman, revealedPhones, { skipSupabaseSync: true }).catch(() => {});
+      if (hasLocalExpressBackend()) {
+        fetch(`${getKhadamApiBase()}/api/khadam-dz/craftsmen`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ craftsman: updatedCraftsman })
+        }).catch(() => {});
+      }
+    }
+  };
+
   const currentUserChatMessages = useMemo(() => {
-    const uid = currentUser?.id || 'cp1';
-    const thread = chatThreads.find((t) => t.craftsmanId === uid) || chatThreads[0];
-    return thread ? thread.messages : [];
+    const uid = currentUser?.id || '';
+    const myPhone = normalizePhoneDigits(currentUser?.phone);
+    const thread = uid
+      ? chatThreads.find(
+          (t) =>
+            t.craftsmanId === uid ||
+            t.id === `thread_${uid}` ||
+            (myPhone.length >= 8 && normalizePhoneDigits(t.phone) === myPhone)
+        )
+      : undefined;
+    return mergeAdminMessagesLists(thread?.messages, currentUser?.adminMessages);
   }, [chatThreads, currentUser]);
 
   const handleSendCraftsmanChat = async (text: string) => {
-    const uid = currentUser?.id || 'cp1';
-    const userMsg = { id: `m_${Date.now()}`, sender: 'craftsman' as const, text, ts: Date.now() };
-    setChatThreads((prev) =>
-      prev.map((t) =>
-        t.craftsmanId === uid ? { ...t, messages: [...t.messages, userMsg] } : t
-      )
-    );
+    const cleanText = String(text || '').trim();
+    if (!cleanText) return;
+    const uid = currentUser?.id || 'guest_craftsman';
+    const myPhone = normalizePhoneDigits(currentUser?.phone);
+    const craftsmanName = currentUser?.name || 'حرفي خدّام DZ';
+    const craftsmanCraft = currentUser?.craft || 'بلومبي';
+    const craftsmanPhone = currentUser?.phone || '';
+
+    const userMsg = {
+      id: `m_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      sender: 'craftsman' as const,
+      text: cleanText,
+      ts: Date.now()
+    };
+    seenAdminMsgIdsRef.current.add(userMsg.id);
+
+    const upsertThreadMessage = (msg: { id: string; sender: 'craftsman' | 'bot' | 'admin'; text: string; ts: number }) => {
+      setChatThreads((prev) => {
+        const idx = prev.findIndex(
+          (t) =>
+            t.craftsmanId === uid ||
+            t.id === `thread_${uid}` ||
+            (myPhone.length >= 8 && normalizePhoneDigits(t.phone) === myPhone)
+        );
+        if (idx >= 0) {
+          return prev.map((t, i) =>
+            i === idx ? { ...t, messages: mergeAdminMessagesLists(t.messages, [msg]) } : t
+          );
+        }
+        return [
+          {
+            id: `thread_${uid}`,
+            craftsmanId: uid,
+            craftsmanName,
+            craft: craftsmanCraft,
+            phone: craftsmanPhone,
+            messages: [msg]
+          },
+          ...prev
+        ];
+      });
+    };
+
+    upsertThreadMessage(userMsg);
 
     const liveBotRes = await runLiveSupabaseBotReply({
-      message: text,
+      message: cleanText,
       craftsmanId: uid,
-      craftsmanName: currentUser?.name || 'حرفي خدام',
-      craftsmanCraft: currentUser?.craft || 'سباك',
+      craftsmanName,
+      craftsmanCraft,
       craftsmanWilaya: currentUser?.wilaya || '09 البليدة',
       currentPoints: points,
       pendingRecharges
@@ -1580,16 +1965,48 @@ export default function App() {
     }
 
     const botReply = {
-      id: `b_${Date.now() + 1}`,
+      id: `b_${Date.now() + 1}_${Math.random().toString(36).slice(2, 6)}`,
       sender: 'bot' as const,
       text: liveBotRes.reply,
       ts: Date.now() + 200
     };
-    setChatThreads((prev) =>
-      prev.map((t) =>
-        t.craftsmanId === uid ? { ...t, messages: [...t.messages, botReply] } : t
-      )
-    );
+    seenAdminMsgIdsRef.current.add(botReply.id);
+    upsertThreadMessage(botReply);
+
+    if (currentUser && isRealRegisteredCraftsman(currentUser)) {
+      const targetFromList =
+        craftsmenRef.current.find(
+          (c) =>
+            c.id === currentUser.id ||
+            (myPhone.length >= 8 && normalizePhoneDigits(c.phone) === myPhone)
+        ) || currentUser;
+      const nextAdminMessages = mergeAdminMessagesLists(targetFromList.adminMessages, [userMsg, botReply]);
+      const persistedCr: CraftsmanUser = {
+        ...targetFromList,
+        ...currentUser,
+        points: liveBotRes.pointsAwarded > 0 ? liveBotRes.newBalance : currentUser.points ?? points,
+        adminMessages: nextAdminMessages
+      };
+      setCurrentUser(persistedCr);
+      setCraftsmen((prev) =>
+        prev.map((c) => (c.id === persistedCr.id ? { ...c, adminMessages: nextAdminMessages } : c))
+      );
+      try {
+        localStorage.setItem('kdz_bound_single_craftsman_v1', JSON.stringify(persistedCr));
+      } catch {
+        // ignore
+      }
+      saveArtisanToSupabase(persistedCr, revealedPhones).catch(() => {});
+      saveCraftsmanToFirestore(persistedCr).catch(() => {});
+      pushCraftsmanToFirestoreRest(persistedCr, revealedPhones, { skipSupabaseSync: true }).catch(() => {});
+      if (hasLocalExpressBackend()) {
+        fetch(`${getKhadamApiBase()}/api/khadam-dz/craftsmen`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ craftsman: persistedCr })
+        }).catch(() => {});
+      }
+    }
   };
 
   return (
@@ -1786,7 +2203,7 @@ export default function App() {
             {currentTab === 'account' && (
               <AccountView
                 currentUser={isRegisteredCraftsman ? currentUser : null}
-                onRegisterCraftsman={(u) => {
+                onRegisterCraftsman={async (u) => {
                   let boundOnDevice: CraftsmanUser | null = null;
                   try {
                     const rawBound = localStorage.getItem('kdz_bound_single_craftsman_v1');
@@ -1807,28 +2224,47 @@ export default function App() {
                       showSyncToast(
                         `⚠️ لا يمكن التسجيل بأكثر من حساب واحد! لديك حساب مسجل برقم (${boundOnDevice.phone}).`
                       );
-                      return;
+                      return false;
                     }
                   }
 
-                  // Look up if craftsman already exists in Supabase artisans list so same user gets same points across all phones
-                  const existingInCloud = craftsmen.find(
+                  // Look up existing craftsman in local state AND directly across ALL Supabase rows by phone
+                  // so returning users on any phone always recover their exact UUID, points, photos & reveals!
+                  const localCloudMatch = craftsmen.find(
                     (c) =>
                       !DEMO_SEED_CRAFTSMAN_IDS.has(String(c.id)) &&
                       cleanPhone.length >= 8 &&
                       normalizePhoneDigits(c.phone) === cleanPhone
                   ) as CraftsmanWithReveals | undefined;
 
+                  const directCloudMatch =
+                    cleanPhone.length >= 8
+                      ? await fetchArtisanByPhoneFromSupabase(u.phone).catch(() => null)
+                      : null;
+
+                  const existingInCloud = directCloudMatch || localCloudMatch;
+
                   const welcomePts = settings.welcomeBonus || 50;
-                  const alreadyHadAccount = Boolean(existingInCloud || boundOnDevice);
+                  const alreadyHadAccount = Boolean(
+                    existingInCloud ||
+                      boundOnDevice ||
+                      (currentUser && isRealRegisteredCraftsman(currentUser))
+                  );
                   const newPointsBalance = existingInCloud
                     ? Math.max(0, Number(existingInCloud.points ?? welcomePts))
+                    : currentUser && isRealRegisteredCraftsman(currentUser)
+                    ? Math.max(0, Number(points ?? currentUser.points ?? welcomePts))
                     : boundOnDevice && typeof boundOnDevice.points === 'number'
                     ? Math.max(0, Number(boundOnDevice.points))
                     : welcomePts;
-                  const existingReveals = Array.isArray(existingInCloud?.revealedPhones)
-                    ? existingInCloud!.revealedPhones!
-                    : revealedPhones;
+                  const existingReveals = Array.from(
+                    new Set([
+                      ...(Array.isArray(existingInCloud?.revealedPhones)
+                        ? existingInCloud!.revealedPhones!
+                        : []),
+                      ...revealedPhones
+                    ])
+                  );
                   const preservedWorkPhotos =
                     (Array.isArray(u.workPhotos) && u.workPhotos.length > 0 ? u.workPhotos : null) ||
                     (Array.isArray(existingInCloud?.workPhotos) && existingInCloud!.workPhotos!.length > 0
@@ -1842,7 +2278,7 @@ export default function App() {
                       Number(boundOnDevice?.portfolioUpdatedAt || 0)
                     ) || undefined;
 
-                  const activeCraftsman: CraftsmanUser = {
+                  const draftCraftsman: CraftsmanUser = {
                     ...(boundOnDevice || {}),
                     ...(existingInCloud || {}),
                     ...u,
@@ -1853,20 +2289,13 @@ export default function App() {
                       : cleanPhone.length >= 8
                       ? `cr_${cleanPhone}`
                       : u.id,
-                    phone: existingInCloud?.phone || boundOnDevice?.phone || u.phone,
-                    status: u.status || 'active',
+                    phone: cleanPhone.length >= 9 ? cleanPhone : existingInCloud?.phone || boundOnDevice?.phone || u.phone,
+                    status: u.status || existingInCloud?.status || 'active',
                     points: newPointsBalance,
                     isVerified: true,
                     ...(preservedWorkPhotos ? { workPhotos: preservedWorkPhotos } : {}),
                     ...(preservedPortTs ? { portfolioUpdatedAt: preservedPortTs } : {})
                   };
-
-                  try {
-                    localStorage.removeItem('kdz_explicit_logout_v1');
-                    localStorage.setItem('kdz_bound_single_craftsman_v1', JSON.stringify(activeCraftsman));
-                  } catch {
-                    // ignore storage errors
-                  }
 
                   setPoints(newPointsBalance);
                   setRevealedPhones(existingReveals);
@@ -1882,33 +2311,65 @@ export default function App() {
                       ...prev
                     ]);
                   }
-                  setCurrentUser(activeCraftsman);
+
+                  clearKeepAliveCraftsmanDeletedFlag(draftCraftsman.id, draftCraftsman);
+                  clearFirestoreCraftsmanDeletedFlag(draftCraftsman);
+                  setCurrentUser(draftCraftsman);
                   setUserMode('craftsman');
-                  setCraftsmen((prev) => {
-                    const filtered = prev.filter(
-                      (c) =>
-                        c.id !== activeCraftsman.id &&
-                        !(cleanPhone.length >= 8 && normalizePhoneDigits(c.phone) === cleanPhone)
-                    );
-                    return [activeCraftsman, ...filtered];
-                  });
-                  saveArtisanToSupabase(activeCraftsman, existingReveals).catch(() => {});
-                  if (hasLocalExpressBackend()) {
-                    fetch(`${getKhadamApiBase()}/api/khadam-dz/craftsmen`, {
-                      method: 'POST',
-                      headers: { 'Content-Type': 'application/json' },
-                      body: JSON.stringify({ craftsman: activeCraftsman })
-                    }).catch(() => {});
+                  setCraftsmen((prev) => mergeCraftsmenLists([draftCraftsman], prev));
+
+                  try {
+                    localStorage.removeItem('kdz_explicit_logout_v1');
+                    localStorage.setItem('kdz_bound_single_craftsman_v1', JSON.stringify(draftCraftsman));
+                  } catch {
+                    // ignore storage errors
                   }
-                  saveCraftsmanToFirestore(activeCraftsman).catch(() => {});
-                  pushCraftsmanToFirestoreRest(activeCraftsman, existingReveals, { skipSupabaseSync: true }).catch(
-                    () => {}
-                  );
+
+                  const [supaSaved] = await Promise.all([
+                    saveArtisanToSupabase(draftCraftsman, existingReveals).catch(() => null),
+                    hasLocalExpressBackend()
+                      ? fetch(`${getKhadamApiBase()}/api/khadam-dz/craftsmen`, {
+                          method: 'POST',
+                          headers: { 'Content-Type': 'application/json' },
+                          body: JSON.stringify({ craftsman: draftCraftsman, forceRestore: true })
+                        }).catch(() => null)
+                      : Promise.resolve(null),
+                    saveCraftsmanToFirestore(draftCraftsman).catch(() => {}),
+                    pushCraftsmanToFirestoreRest(draftCraftsman, existingReveals, { skipSupabaseSync: true }).catch(
+                      () => {}
+                    )
+                  ]);
+
+                  const finalCraftsman: CraftsmanUser = supaSaved
+                    ? {
+                        ...draftCraftsman,
+                        ...supaSaved,
+                        id: supaSaved.id || draftCraftsman.id,
+                        points: newPointsBalance,
+                        ...(preservedWorkPhotos ? { workPhotos: preservedWorkPhotos } : {}),
+                        ...(preservedPortTs ? { portfolioUpdatedAt: preservedPortTs } : {})
+                      }
+                    : draftCraftsman;
+
+                  if (supaSaved && finalCraftsman.id !== draftCraftsman.id) {
+                    setCurrentUser(finalCraftsman);
+                    setCraftsmen((prev) => mergeCraftsmenLists([finalCraftsman], prev));
+                    try {
+                      localStorage.setItem('kdz_bound_single_craftsman_v1', JSON.stringify(finalCraftsman));
+                    } catch {
+                      // ignore storage errors
+                    }
+                    saveCraftsmanToFirestore(finalCraftsman).catch(() => {});
+                  }
+
                   showSyncToast(
-                    alreadyHadAccount
-                      ? `✓ تم الدخول وتحديث حسابك الوحيد (${newPointsBalance} نقطة) بنجاح!`
-                      : '✓ تم تسجيل حسابك الوحيد في Supabase ومنحك 50 نقطة هدية!'
+                    supaSaved
+                      ? alreadyHadAccount
+                        ? `✓ تم الدخول وحفظ بيانات حسابك في السحابة (${newPointsBalance} نقطة) بنجاح!`
+                        : '✓ تم تسجيل حسابك في قاعدة البيانات ومنحك 50 نقطة هدية!'
+                      : '⏳ تم حفظ حسابك محلياً وجارٍ مزامنته تلقائياً مع السحابة فور توفر الاتصال...'
                   );
+                  return true;
                 }}
                 onUpdatePortfolio={handleUpdateCraftsmanPortfolio}
                 onLogout={() => {
@@ -2224,9 +2685,11 @@ export default function App() {
             onApproveRecharge={(id) => {
               const target = pendingRecharges.find((r) => r.id === id);
               if (!target || target.status === 'approved') return;
+              const approvedRec: PendingRecharge = { ...target, status: 'approved' };
               setPendingRecharges((prev) =>
-                prev.map((r) => (r.id === id ? { ...r, status: 'approved' } : r))
+                prev.map((r) => (r.id === id ? approvedRec : r))
               );
+              saveRechargeToFirestore(approvedRec).catch(() => {});
               const nextPts = points + target.pts;
               setPoints(nextPts);
               if (currentUser) {
@@ -2238,21 +2701,31 @@ export default function App() {
               showSyncToast(`✓ تمت الموافقة وشحن +${target.pts} نقطة`);
             }}
             onRejectRecharge={(id) => {
+              const target = pendingRecharges.find((r) => r.id === id);
               setPendingRecharges((prev) =>
                 prev.map((r) => (r.id === id ? { ...r, status: 'rejected' } : r))
               );
+              if (target) {
+                saveRechargeToFirestore({ ...target, status: 'rejected' }).catch(() => {});
+              }
             }}
             onApproveAllRecharges={() => {
               let totalAdded = 0;
+              const newlyApproved: PendingRecharge[] = [];
               setPendingRecharges((prev) =>
                 prev.map((r) => {
                   if (r.status === 'pending') {
                     totalAdded += r.pts;
-                    return { ...r, status: 'approved' };
+                    const updated = { ...r, status: 'approved' as const };
+                    newlyApproved.push(updated);
+                    return updated;
                   }
                   return r;
                 })
               );
+              for (const rec of newlyApproved) {
+                saveRechargeToFirestore(rec).catch(() => {});
+              }
               if (totalAdded > 0) {
                 const nextPts = points + totalAdded;
                 setPoints(nextPts);
@@ -2266,36 +2739,15 @@ export default function App() {
               }
             }}
             chatThreads={chatThreads}
-            onAdminReplyChat={(threadId, text, sender = 'admin') => {
-              setChatThreads((prev) =>
-                prev.map((t) =>
-                  t.id === threadId
-                    ? {
-                        ...t,
-                        messages: [
-                          ...t.messages,
-                          { id: `m_${Date.now()}`, sender, text, ts: Date.now() }
-                        ]
-                      }
-                    : t
-                )
-              );
-            }}
+            onAdminReplyChat={sendAdminMessageToCraftsman}
             onBotReplyAllChats={() => {
-              setChatThreads((prev) =>
-                prev.map((t) => ({
-                  ...t,
-                  messages: [
-                    ...t.messages,
-                    {
-                      id: `b_${Date.now()}`,
-                      sender: 'bot',
-                      text: `🤖 [رد تلقائي من البوت]: مرحباً ${t.craftsmanName}، تم تحديث حسابك وتفعيل بوابة BaridiMob و CCP بنجاح.`,
-                      ts: Date.now()
-                    }
-                  ]
-                }))
-              );
+              for (const t of chatThreads) {
+                sendAdminMessageToCraftsman(
+                  t.id,
+                  `🤖 [رد تلقائي من البوت]: مرحباً ${t.craftsmanName}، تم تحديث حسابك وتفعيل بوابة BaridiMob و CCP بنجاح.`,
+                  'bot'
+                );
+              }
             }}
             complaints={complaints}
             onResolveComplaint={(id, action) => {
@@ -2348,10 +2800,18 @@ export default function App() {
             }}
             onDeleteRequest={(id) => {
               const target = requests.find((r) => r.id === id);
+              setRequests((prev) => prev.filter((r) => r.id !== id));
+              setSelectedRequest((prev) => (prev && prev.id === id ? null : prev));
               deleteDemandeFromSupabase(target || id).catch(() => {});
               markRequestDeletedPermanently(id, target).catch(() => {});
               deleteRequestFromFirestore(target || id).catch(() => {});
-              setRequests((prev) => prev.filter((r) => r.id !== id));
+              if (hasLocalExpressBackend()) {
+                fetch(`${getKhadamApiBase()}/api/khadam-dz/requests/delete`, {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ id })
+                }).catch(() => {});
+              }
               showSyncToast('✓ تم حذف الطلب نهائياً ولن يعود مرة أخرى');
             }}
             onBotGenerateRequests={() => {
@@ -2380,19 +2840,71 @@ export default function App() {
               const preserved: CraftsmanUser = {
                 ...u,
                 workPhotos: existingCr?.workPhotos || u.workPhotos,
-                portfolioUpdatedAt: existingCr?.portfolioUpdatedAt || u.portfolioUpdatedAt
+                portfolioUpdatedAt: existingCr?.portfolioUpdatedAt || u.portfolioUpdatedAt,
+                adminMessages: mergeAdminMessagesLists(existingCr?.adminMessages, u.adminMessages)
               };
               setCraftsmen((prev) => prev.map((c) => (c.id === preserved.id ? preserved : c)));
               saveArtisanToSupabase(preserved, revealedPhones).catch(() => {});
               saveCraftsmanToFirestore(preserved).catch(() => {});
+              pushCraftsmanToFirestoreRest(preserved, revealedPhones, { skipSupabaseSync: true }).catch(() => {});
             }}
             onDeleteCraftsman={(id) => {
+              const target = craftsmen.find((c) => c.id === id);
+              const targetNormPhone = normalizePhoneDigits(target?.phone);
+
               setCraftsmen((prev) => prev.filter((c) => c.id !== id));
+              setChatThreads((prev) =>
+                prev.filter(
+                  (t) =>
+                    t.craftsmanId !== id &&
+                    t.id !== `thread_${id}` &&
+                    !(targetNormPhone.length >= 8 && normalizePhoneDigits(t.phone) === targetNormPhone)
+                )
+              );
+              setSelectedCraftsmanProfile((prev) => (prev && prev.id === id ? null : prev));
+
+              if (
+                currentUser &&
+                (currentUser.id === id ||
+                  (targetNormPhone.length >= 8 &&
+                    normalizePhoneDigits(currentUser.phone) === targetNormPhone))
+              ) {
+                setCurrentUser(null);
+                setPoints(0);
+                setRevealedPhones([]);
+                try {
+                  localStorage.removeItem('kdz_bound_single_craftsman_v1');
+                } catch {
+                  // ignore
+                }
+              }
+
+              deleteArtisanFromSupabase(target || id).catch(() => {});
+              markCraftsmanDeletedPermanently(id, target).catch(() => {});
+              deleteCraftsmanFromFirestore(target || id).catch(() => {});
+              if (hasLocalExpressBackend()) {
+                fetch(`${getKhadamApiBase()}/api/khadam-dz/craftsmen/delete`, {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ id, phone: target?.phone })
+                }).catch(() => {});
+              }
+              showSyncToast('✓ تم حذف الحرفي نهائياً ولن يظهر مجدداً');
             }}
             onAddCraftsman={(u) => {
+              clearKeepAliveCraftsmanDeletedFlag(u.id, u);
+              clearFirestoreCraftsmanDeletedFlag(u);
               setCraftsmen((prev) => [u, ...prev]);
               saveArtisanToSupabase(u, revealedPhones).catch(() => {});
               saveCraftsmanToFirestore(u).catch(() => {});
+              pushCraftsmanToFirestoreRest(u, revealedPhones, { skipSupabaseSync: true }).catch(() => {});
+              if (hasLocalExpressBackend()) {
+                fetch(`${getKhadamApiBase()}/api/khadam-dz/craftsmen`, {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ craftsman: u, forceRestore: true })
+                }).catch(() => {});
+              }
             }}
             settings={settings}
             onUpdateSettings={setSettings}
@@ -2405,6 +2917,56 @@ export default function App() {
             broadcasts={broadcasts}
             onSendBroadcast={(bc) => {
               setBroadcasts((prev) => [bc, ...prev]);
+              if (hasLocalExpressBackend()) {
+                fetch(`${getKhadamApiBase()}/api/live-state/broadcast`, {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify(bc)
+                }).catch(() => {});
+              }
+
+              if (bc.targetCraftsmanId) {
+                sendAdminMessageToCraftsman(
+                  bc.targetCraftsmanId,
+                  `${bc.title}\n${bc.message}`,
+                  'admin'
+                );
+                const isForMe =
+                  currentUser &&
+                  (currentUser.id === bc.targetCraftsmanId ||
+                    (normalizePhoneDigits(bc.targetCraftsmanPhone).length >= 8 &&
+                      normalizePhoneDigits(currentUser.phone) ===
+                        normalizePhoneDigits(bc.targetCraftsmanPhone)));
+                if (isForMe) {
+                  setNotifications((prev) => [
+                    {
+                      id: `notif_bc_${bc.id}`,
+                      type: 'broadcast',
+                      title: bc.title,
+                      message: bc.message,
+                      createdAt: bc.sentAt || Date.now(),
+                      read: false
+                    },
+                    ...prev
+                  ]);
+                }
+                showSyncToast(
+                  `💬 تم إرسال رسالتك إلى الحرفي (${bc.targetCraftsmanName || 'المختار'}) وحفظها في الشات بنجاح ✓`
+                );
+              } else {
+                setNotifications((prev) => [
+                  {
+                    id: `notif_bc_${bc.id}`,
+                    type: 'broadcast',
+                    title: bc.title,
+                    message: bc.message,
+                    createdAt: bc.sentAt || Date.now(),
+                    read: false
+                  },
+                  ...prev
+                ]);
+                showSyncToast(`📢 تم بث الإشعار وحفظه للجميع (${bc.recipientCount} حرفي) ✓`);
+              }
               setActiveToast({ ...bc, notifType: 'broadcast' });
             }}
             onDeleteBroadcast={(id) => {

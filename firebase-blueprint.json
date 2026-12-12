@@ -62,7 +62,7 @@
         "status": {
           "type": "string",
           "description": "Account status",
-          "enum": ["active", "suspended"]
+          "enum": ["active", "suspended", "archived"]
         },
         "portfolioUpdatedAt": {
           "type": "number",
@@ -71,6 +71,21 @@
         "workPhotosCount": {
           "type": "number",
           "description": "Count of uploaded craftsman work showcase photos (0 to 3)"
+        },
+        "adminMessagesJson": {
+          "type": "string",
+          "description": "Compact JSON array of direct admin-craftsman chat messages",
+          "maxLength": 15000
+        },
+        "bio": {
+          "type": "string",
+          "description": "Short biography of the craftsman",
+          "maxLength": 300
+        },
+        "experience": {
+          "type": "string",
+          "description": "Years or summary of craftsman experience",
+          "maxLength": 120
         }
       },
       "required": ["id", "name", "craft", "wilaya", "phone", "points"]
@@ -304,6 +319,10 @@
         "createdAt": {
           "type": "number",
           "description": "Submission timestamp in ms"
+        },
+        "autoApproved": {
+          "type": "boolean",
+          "description": "Whether the receipt was auto-approved by bot verification"
         }
       },
       "required": ["id", "user", "phone", "amount", "pts", "status", "createdAt"]

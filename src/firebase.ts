@@ -16,7 +16,7 @@ import {
   deleteDoc
 } from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
-import { CraftsmanUser, RequestItem, PendingRecharge, RatingItem } from './types';
+import { CraftsmanUser, RequestItem, PendingRecharge, RatingItem, ChatMessage } from './types';
 import { parseDialogueMessages, serializeDialogueMessages } from './utils/dialogueHelper';
 
 // Ensure query and where are always bound in module and global scope as a safety net
@@ -131,11 +131,161 @@ function sanitizeNonEmptyString(raw: unknown, fallback: string, maxLen: number):
   return cleaned.length >= 1 ? cleaned : fallback;
 }
 
+const DELETED_REQUESTS_STORAGE_KEY = 'kdz_deleted_requests_v1';
+const DELETED_CRAFTSMEN_STORAGE_KEY = 'kdz_deleted_craftsmen_v1';
+const deletedRequestsMemorySet = new Set<string>();
+const deletedCraftsmenMemorySet = new Set<string>();
+
+function normalizePhoneForBlocklist(rawPhone: unknown): string {
+  let digits = String(rawPhone || '')
+    .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+    .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
+    .replace(/\D/g, '')
+    .replace(/^(?:00)?2130?/, '0');
+  if (/^[567]\d{8}$/.test(digits)) {
+    digits = `0${digits}`;
+  }
+  return digits.trim();
+}
+
+function hydrateFirestoreDeletedSets() {
+  if (typeof window === 'undefined' || !window.localStorage) return;
+  try {
+    const rawReqs = window.localStorage.getItem(DELETED_REQUESTS_STORAGE_KEY);
+    if (rawReqs) {
+      const parsed = JSON.parse(rawReqs);
+      if (Array.isArray(parsed)) {
+        for (const k of parsed) if (k) deletedRequestsMemorySet.add(String(k));
+      }
+    }
+  } catch {
+    // ignore
+  }
+  try {
+    const rawCrs = window.localStorage.getItem(DELETED_CRAFTSMEN_STORAGE_KEY);
+    if (rawCrs) {
+      const parsed = JSON.parse(rawCrs);
+      if (Array.isArray(parsed)) {
+        for (const k of parsed) if (k) deletedCraftsmenMemorySet.add(String(k));
+      }
+    }
+  } catch {
+    // ignore
+  }
+}
+hydrateFirestoreDeletedSets();
+
+function persistFirestoreDeletedSet(key: string, setRef: Set<string>) {
+  if (typeof window === 'undefined' || !window.localStorage) return;
+  try {
+    window.localStorage.setItem(key, JSON.stringify(Array.from(setRef).slice(-300)));
+  } catch {
+    // ignore
+  }
+}
+
+export function clearFirestoreCraftsmanDeletedFlag(craftsmanOrId: CraftsmanUser | string): void {
+  if (!craftsmanOrId) return;
+  if (typeof craftsmanOrId === 'string') {
+    const raw = craftsmanOrId.trim();
+    if (raw) {
+      deletedCraftsmenMemorySet.delete(raw);
+      deletedCraftsmenMemorySet.delete(sanitizeDocId(raw));
+    }
+    persistFirestoreDeletedSet(DELETED_CRAFTSMEN_STORAGE_KEY, deletedCraftsmenMemorySet);
+    return;
+  }
+  const rawId = String(craftsmanOrId.id || '').trim();
+  if (rawId) {
+    deletedCraftsmenMemorySet.delete(rawId);
+    deletedCraftsmenMemorySet.delete(sanitizeDocId(rawId));
+  }
+  const norm = normalizePhoneForBlocklist(craftsmanOrId.phone);
+  if (norm.length >= 8) {
+    deletedCraftsmenMemorySet.delete(`phone:${norm}`);
+    deletedCraftsmenMemorySet.delete(`cr_${norm}`);
+  }
+  persistFirestoreDeletedSet(DELETED_CRAFTSMEN_STORAGE_KEY, deletedCraftsmenMemorySet);
+}
+
+function isDeletedCraftsmanInMemory(craftsmanOrId: Partial<CraftsmanUser> | string): boolean {
+  hydrateFirestoreDeletedSets();
+  if (!craftsmanOrId) return false;
+  if (typeof craftsmanOrId === 'string') {
+    const clean = craftsmanOrId.trim();
+    return Boolean(clean && (deletedCraftsmenMemorySet.has(clean) || deletedCraftsmenMemorySet.has(sanitizeDocId(clean))));
+  }
+  if (craftsmanOrId.status === 'archived') return true;
+  const rawId = String(craftsmanOrId.id || '').trim();
+  if (rawId && (deletedCraftsmenMemorySet.has(rawId) || deletedCraftsmenMemorySet.has(sanitizeDocId(rawId)))) {
+    return true;
+  }
+  const norm = normalizePhoneForBlocklist(craftsmanOrId.phone);
+  if (norm.length >= 8) {
+    if (deletedCraftsmenMemorySet.has(`phone:${norm}`) || deletedCraftsmenMemorySet.has(`cr_${norm}`)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function serializeAdminMessages(msgs?: ChatMessage[]): string {
+  if (!Array.isArray(msgs) || msgs.length === 0) return '';
+  const compact = msgs
+    .filter((m) => m && typeof m.text === 'string' && m.text.trim())
+    .slice(-30)
+    .map((m) => ({
+      i: String(m.id || `m_${Date.now()}`).slice(0, 40),
+      s: m.sender === 'admin' ? 'a' : m.sender === 'bot' ? 'b' : 'c',
+      t: String(m.text).trim().slice(0, 420),
+      ts: typeof m.ts === 'number' && !Number.isNaN(m.ts) ? Math.floor(m.ts) : Date.now()
+    }));
+  if (compact.length === 0) return '';
+  let json = JSON.stringify(compact);
+  while (json.length > 14800 && compact.length > 1) {
+    compact.shift();
+    json = JSON.stringify(compact);
+  }
+  return json.length <= 15000 ? json : '';
+}
+
+function parseAdminMessages(raw: unknown): ChatMessage[] {
+  if (typeof raw !== 'string' || !raw.trim()) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const res: ChatMessage[] = [];
+    for (const item of parsed) {
+      if (!item || typeof item !== 'object') continue;
+      const text = String(item.t ?? item.text ?? '').trim();
+      if (!text) continue;
+      const senderCode = item.s ?? item.sender;
+      const sender: ChatMessage['sender'] =
+        senderCode === 'a' || senderCode === 'admin'
+          ? 'admin'
+          : senderCode === 'b' || senderCode === 'bot'
+          ? 'bot'
+          : 'craftsman';
+      res.push({
+        id: String(item.i ?? item.id ?? `m_${item.ts || Date.now()}`),
+        sender,
+        text,
+        ts: typeof item.ts === 'number' && !Number.isNaN(item.ts) ? item.ts : Date.now()
+      });
+    }
+    return res.sort((a, b) => a.ts - b.ts);
+  } catch {
+    return [];
+  }
+}
+
 export async function saveCraftsmanToFirestore(craftsman: CraftsmanUser): Promise<void> {
+  if (isDeletedCraftsmanInMemory(craftsman)) return;
   const docId = sanitizeDocId(craftsman.id);
   const path = `craftsmen/${docId}`;
   try {
     const rawAvg = typeof craftsman.baseAvg === 'number' && !Number.isNaN(craftsman.baseAvg) ? craftsman.baseAvg : 4.8;
+    const adminMessagesJson = serializeAdminMessages(craftsman.adminMessages);
     await setDoc(doc(db, 'craftsmen', docId), {
       id: docId,
       name: sanitizeNonEmptyString(craftsman.name, 'حرفي', 120),
@@ -148,7 +298,7 @@ export async function saveCraftsmanToFirestore(craftsman: CraftsmanUser): Promis
       complaints: typeof craftsman.complaints === 'number' && !Number.isNaN(craftsman.complaints) ? Math.max(0, craftsman.complaints) : 0,
       isVerified: Boolean(craftsman.isVerified),
       isVip: Boolean(craftsman.isVip),
-      status: craftsman.status === 'suspended' ? 'suspended' : 'active',
+      status: craftsman.status === 'suspended' ? 'suspended' : craftsman.status === 'archived' ? 'archived' : 'active',
       bio: String(craftsman.bio || '').slice(0, 300),
       experience: String(craftsman.experience || '').slice(0, 120),
       ...(typeof craftsman.portfolioUpdatedAt === 'number'
@@ -156,7 +306,52 @@ export async function saveCraftsmanToFirestore(craftsman: CraftsmanUser): Promis
         : {}),
       ...(Array.isArray(craftsman.workPhotos)
         ? { workPhotosCount: Math.min(3, craftsman.workPhotos.length) }
-        : {})
+        : {}),
+      ...(adminMessagesJson ? { adminMessagesJson } : {})
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function deleteCraftsmanFromFirestore(craftsmanOrId: CraftsmanUser | string): Promise<void> {
+  const rawId = typeof craftsmanOrId === 'string' ? craftsmanOrId : craftsmanOrId.id;
+  const docId = sanitizeDocId(rawId);
+  const path = `craftsmen/${docId}`;
+  deletedCraftsmenMemorySet.add(String(rawId).trim());
+  deletedCraftsmenMemorySet.add(docId);
+  if (typeof craftsmanOrId !== 'string') {
+    const norm = normalizePhoneForBlocklist(craftsmanOrId.phone);
+    if (norm.length >= 8) {
+      deletedCraftsmenMemorySet.add(`phone:${norm}`);
+      deletedCraftsmenMemorySet.add(`cr_${norm}`);
+    }
+  }
+  persistFirestoreDeletedSet(DELETED_CRAFTSMEN_STORAGE_KEY, deletedCraftsmenMemorySet);
+
+  if (isFirestoreQuotaCoolingDown()) return;
+  try {
+    await deleteDoc(doc(db, 'craftsmen', docId));
+    return;
+  } catch {
+    // Fallback to archiving tombstone when delete is restricted to signed-in Google admin
+  }
+  try {
+    await setDoc(doc(db, 'craftsmen', docId), {
+      id: docId,
+      name: typeof craftsmanOrId !== 'string' ? sanitizeNonEmptyString(craftsmanOrId.name, 'حساب محذوف', 120) : 'حساب محذوف',
+      craft: typeof craftsmanOrId !== 'string' ? sanitizeNonEmptyString(craftsmanOrId.craft, 'بلومبي', 80) : 'بلومبي',
+      wilaya: typeof craftsmanOrId !== 'string' ? sanitizeNonEmptyString(craftsmanOrId.wilaya, '16 الجزائر', 80) : '16 الجزائر',
+      phone: typeof craftsmanOrId !== 'string' ? sanitizePhoneForFirestore(craftsmanOrId.phone) : '0550000000',
+      points: 0,
+      baseAvg: 0,
+      baseCount: 0,
+      complaints: 0,
+      isVerified: false,
+      isVip: false,
+      status: 'archived',
+      bio: 'حساب محذوف ومؤرشف',
+      experience: '0'
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
@@ -193,11 +388,11 @@ export async function saveCraftsmanPortfolioSlotToFirestore(params: {
   }
 }
 
-const deletedRequestsMemorySet = new Set<string>();
-
 function isDeletedInMemory(id: string, title?: string, wilaya?: string, craft?: string): boolean {
+  hydrateFirestoreDeletedSets();
   if (deletedRequestsMemorySet.has(String(id).trim())) return true;
   if (title) {
+    if (String(title).trim() === 'طلب منتهي ومؤرشف' || String(title).includes('محذوف')) return true;
     const sig = `${String(title).trim()}|${String(wilaya || '').trim()}|${String(craft || '').trim()}`;
     if (deletedRequestsMemorySet.has(sig)) return true;
   }
@@ -215,13 +410,20 @@ export async function deleteRequestFromFirestore(reqOrId: RequestItem | string):
       `${String(reqOrId.title).trim()}|${String(reqOrId.wilaya || '').trim()}|${String(reqOrId.craft || '').trim()}`
     );
   }
+  persistFirestoreDeletedSet(DELETED_REQUESTS_STORAGE_KEY, deletedRequestsMemorySet);
   if (isFirestoreQuotaCoolingDown()) return;
+  try {
+    await deleteDoc(doc(db, 'requests', docId));
+    return;
+  } catch {
+    // Fallback to archived tombstone if delete permission requires Google OAuth admin
+  }
   try {
     await setDoc(doc(db, 'requests', docId), {
       id: docId,
-      title: 'موثق بالبوت - محذوف',
+      title: 'طلب منتهي ومؤرشف',
       desc: 'تم توليد وتوثيق هذا الطلب تلقائياً',
-      craft: typeof reqOrId !== 'string' ? sanitizeNonEmptyString(reqOrId.craft, 'سباك', 80) : 'سباك',
+      craft: typeof reqOrId !== 'string' ? sanitizeNonEmptyString(reqOrId.craft, 'بلومبي', 80) : 'بلومبي',
       wilaya: typeof reqOrId !== 'string' ? sanitizeNonEmptyString(reqOrId.wilaya, '16 الجزائر', 80) : '16 الجزائر',
       phone: '0550000000',
       priority: false,
@@ -303,11 +505,26 @@ export async function saveRequestToFirestore(req: RequestItem): Promise<void> {
         ? { photoMediaUrl: String(req.photoMediaUrl).trim().slice(0, 500) }
         : {})
     };
-    if (!isMaskedPhoneValue(req.phone)) {
-      basePayload.phone = sanitizePhoneForFirestore(req.phone);
+    const vaultPhone =
+      typeof window !== 'undefined' && typeof (window as any).__KDZ_GET_REAL_PHONE__ === 'function'
+        ? (window as any).__KDZ_GET_REAL_PHONE__(req.id)
+        : '';
+    const resolvedPhone = !isMaskedPhoneValue(req.phone)
+      ? req.phone
+      : !isMaskedPhoneValue(vaultPhone)
+      ? vaultPhone
+      : '';
+    if (resolvedPhone) {
+      basePayload.phone = sanitizePhoneForFirestore(resolvedPhone);
       await setDoc(doc(db, 'requests', docId), basePayload);
     } else {
-      await setDoc(doc(db, 'requests', docId), basePayload, { merge: true });
+      const existingSnap = await getDocFromServer(doc(db, 'requests', docId)).catch(() => null);
+      if (existingSnap && existingSnap.exists()) {
+        await setDoc(doc(db, 'requests', docId), basePayload, { merge: true });
+      } else {
+        basePayload.phone = '0550000000';
+        await setDoc(doc(db, 'requests', docId), basePayload);
+      }
     }
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
@@ -372,8 +589,10 @@ export async function syncAllKhadamDataToFirestore(params: {
   let rechargesCount = 0;
 
   for (const c of params.craftsmen.slice(0, 150)) {
+    if (isDeletedCraftsmanInMemory(c)) continue;
     const docId = sanitizeDocId(c.id);
     const rawAvg = typeof c.baseAvg === 'number' && !Number.isNaN(c.baseAvg) ? c.baseAvg : 4.8;
+    const adminMessagesJson = serializeAdminMessages(c.adminMessages);
     batch.set(doc(db, 'craftsmen', docId), {
       id: docId,
       name: sanitizeNonEmptyString(c.name, 'حرفي', 120),
@@ -394,7 +613,8 @@ export async function syncAllKhadamDataToFirestore(params: {
         : {}),
       ...(Array.isArray(c.workPhotos)
         ? { workPhotosCount: Math.min(3, c.workPhotos.length) }
-        : {})
+        : {}),
+      ...(adminMessagesJson ? { adminMessagesJson } : {})
     });
     craftsmenCount += 1;
   }
@@ -460,10 +680,20 @@ export async function syncAllKhadamDataToFirestore(params: {
         ? { photoMediaUrl: String(r.photoMediaUrl).trim().slice(0, 500) }
         : {})
     };
-    if (!isMaskedPhoneValue(r.phone)) {
-      reqPayload.phone = sanitizePhoneForFirestore(r.phone);
+    const vaultPhone =
+      typeof window !== 'undefined' && typeof (window as any).__KDZ_GET_REAL_PHONE__ === 'function'
+        ? (window as any).__KDZ_GET_REAL_PHONE__(r.id)
+        : '';
+    const resolvedPhone = !isMaskedPhoneValue(r.phone)
+      ? r.phone
+      : !isMaskedPhoneValue(vaultPhone)
+      ? vaultPhone
+      : '';
+    if (resolvedPhone) {
+      reqPayload.phone = sanitizePhoneForFirestore(resolvedPhone);
       batch.set(doc(db, 'requests', docId), reqPayload);
     } else {
+      reqPayload.phone = '0550000000';
       batch.set(doc(db, 'requests', docId), reqPayload, { merge: true });
     }
     requestsCount += 1;
@@ -505,25 +735,32 @@ export function subscribeToKhadamFirestore(callbacks: {
       query(collection(db, 'craftsmen'), where('status', 'in', ['active', 'suspended'])),
       (snap) => {
         if (snap.empty) return;
-        const list: CraftsmanUser[] = snap.docs.map((d) => {
+        const list: CraftsmanUser[] = [];
+        for (const d of snap.docs) {
           const data = d.data();
-          return {
-            id: String(data.id || d.id),
+          const id = String(data.id || d.id);
+          const phone = String(data.phone || '0550000000');
+          const status = data.status === 'suspended' ? 'suspended' : data.status === 'archived' ? 'archived' : 'active';
+          if (isDeletedCraftsmanInMemory({ id, phone, status })) continue;
+          const adminMessages = parseAdminMessages(data.adminMessagesJson);
+          list.push({
+            id,
             name: String(data.name || 'حرفي'),
             craft: String(data.craft || 'سباك'),
             wilaya: String(data.wilaya || 'الجزائر'),
-            phone: String(data.phone || '0550000000'),
+            phone,
             points: typeof data.points === 'number' ? data.points : 100,
             baseAvg: typeof data.baseAvg === 'number' ? data.baseAvg : 4.8,
             baseCount: typeof data.baseCount === 'number' ? data.baseCount : 12,
             complaints: typeof data.complaints === 'number' ? data.complaints : 0,
             isVerified: Boolean(data.isVerified),
             isVip: Boolean(data.isVip),
-            status: data.status === 'suspended' ? 'suspended' : 'active',
+            status,
             bio: String(data.bio || ''),
-            experience: String(data.experience || '')
-          };
-        });
+            experience: String(data.experience || ''),
+            ...(adminMessages.length > 0 ? { adminMessages } : {})
+          });
+        }
         callbacks.onCraftsmenSnapshot?.(list);
       },
       (error) => {

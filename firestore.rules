@@ -22,15 +22,17 @@ service cloud.firestore {
 
     function isValidCraftsman(data) {
       return data.keys().hasAll(['id', 'name', 'craft', 'wilaya', 'phone', 'points']) &&
-        data.keys().hasOnly(['id', 'name', 'craft', 'wilaya', 'phone', 'points', 'baseAvg', 'baseCount', 'complaints', 'isVerified', 'isVip', 'status', 'bio', 'experience', 'portfolioUpdatedAt', 'workPhotosCount']) &&
+        data.keys().hasOnly(['id', 'name', 'craft', 'wilaya', 'phone', 'points', 'baseAvg', 'baseCount', 'complaints', 'isVerified', 'isVip', 'status', 'bio', 'experience', 'portfolioUpdatedAt', 'workPhotosCount', 'adminMessagesJson']) &&
         data.id is string && data.id.size() >= 1 && data.id.size() <= 128 &&
         data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
         data.craft is string && data.craft.size() >= 1 && data.craft.size() <= 80 &&
         data.wilaya is string && data.wilaya.size() >= 1 && data.wilaya.size() <= 80 &&
         data.phone is string && data.phone.size() >= 4 && data.phone.size() <= 40 &&
         data.points is number && data.points >= 0 && data.points <= 1000000 &&
+        (!('status' in data) || data.status in ['active', 'suspended', 'archived']) &&
         (!('portfolioUpdatedAt' in data) || data.portfolioUpdatedAt is number) &&
-        (!('workPhotosCount' in data) || (data.workPhotosCount is number && data.workPhotosCount >= 0 && data.workPhotosCount <= 3));
+        (!('workPhotosCount' in data) || (data.workPhotosCount is number && data.workPhotosCount >= 0 && data.workPhotosCount <= 3)) &&
+        (!('adminMessagesJson' in data) || (data.adminMessagesJson is string && data.adminMessagesJson.size() <= 15000));
     }
 
     function isValidPortfolioSlot(data) {

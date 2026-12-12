@@ -145,7 +145,7 @@ function getCraftsmanRatingTier(rating: number): CraftsmanBadgeTier {
 
 interface AccountViewProps {
   currentUser: CraftsmanUser | null;
-  onRegisterCraftsman: (user: CraftsmanUser) => void;
+  onRegisterCraftsman: (user: CraftsmanUser) => Promise<boolean> | boolean | void;
   onLogout: () => void;
   points: number;
   revealedCount: number;
@@ -246,6 +246,7 @@ export const AccountView: React.FC<AccountViewProps> = ({
   const [experience, setExperience] = useState(() => boundSingleAccount?.experience || '3 سنوات');
   const [bio, setBio] = useState(() => boundSingleAccount?.bio || '');
   const [isEditing, setIsEditing] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [copiedRip, setCopiedRip] = useState(false);
   const [copiedCcp, setCopiedCcp] = useState(false);
@@ -363,8 +364,9 @@ export const AccountView: React.FC<AccountViewProps> = ({
     return getBaridiMobDirectHref(officialRip);
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmitting) return;
     const cleanDigits = normalizeDzPhone(phone);
     if (!name.trim() || !phone.trim()) {
       setFormError('يرجى كتابة الاسم ورقم الهاتف على الأقل');
@@ -389,34 +391,41 @@ export const AccountView: React.FC<AccountViewProps> = ({
     }
 
     setFormError(null);
-
-    const uniqueCraftsmanId =
-      existingBound && existingBound.id && existingBound.id !== 'cp1'
-        ? existingBound.id
-        : `cr_${cleanDigits}`;
-
-    const newUser: CraftsmanUser = {
-      id: uniqueCraftsmanId,
-      name: name.trim(),
-      craft: craft === 'سباك' ? 'بلومبي' : craft,
-      wilaya,
-      phone: existingBound?.phone ? normalizeDzPhone(existingBound.phone) || existingBound.phone : cleanDigits,
-      experience,
-      bio: bio.trim() || 'حرفي معتمد في منصة خدّام ديزاد',
-      baseAvg: currentUser?.baseAvg || existingBound?.baseAvg || 5.0,
-      baseCount: currentUser?.baseCount || existingBound?.baseCount || 1,
-      complaints: currentUser?.complaints || existingBound?.complaints || 0
-    };
+    setIsSubmitting(true);
 
     try {
-      localStorage.setItem(SINGLE_CRAFTSMAN_STORAGE_KEY, JSON.stringify(newUser));
-    } catch {
-      // ignore storage errors
-    }
+      const uniqueCraftsmanId =
+        existingBound && existingBound.id && existingBound.id !== 'cp1'
+          ? existingBound.id
+          : `cr_${cleanDigits}`;
 
-    onRegisterCraftsman(newUser);
-    setIsEditing(false);
-    setBoundRevision((r) => r + 1);
+      const newUser: CraftsmanUser = {
+        id: uniqueCraftsmanId,
+        name: name.trim(),
+        craft: craft === 'سباك' ? 'بلومبي' : craft,
+        wilaya,
+        phone: existingBound?.phone ? normalizeDzPhone(existingBound.phone) || existingBound.phone : cleanDigits,
+        experience,
+        bio: bio.trim() || 'حرفي معتمد في منصة خدّام ديزاد',
+        baseAvg: currentUser?.baseAvg || existingBound?.baseAvg || 5.0,
+        baseCount: currentUser?.baseCount || existingBound?.baseCount || 1,
+        complaints: currentUser?.complaints || existingBound?.complaints || 0
+      };
+
+      try {
+        localStorage.setItem(SINGLE_CRAFTSMAN_STORAGE_KEY, JSON.stringify(newUser));
+      } catch {
+        // ignore storage errors
+      }
+
+      const savedOk = await onRegisterCraftsman(newUser);
+      if (savedOk !== false) {
+        setIsEditing(false);
+        setBoundRevision((r) => r + 1);
+      }
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   const startEdit = () => {
@@ -485,14 +494,25 @@ export const AccountView: React.FC<AccountViewProps> = ({
               </div>
               <button
                 type="button"
-                onClick={() => {
-                  onRegisterCraftsman(boundSingleAccount);
-                  setIsEditing(false);
+                disabled={isSubmitting}
+                onClick={async () => {
+                  if (isSubmitting) return;
+                  setIsSubmitting(true);
+                  try {
+                    await onRegisterCraftsman(boundSingleAccount);
+                    setIsEditing(false);
+                  } finally {
+                    setIsSubmitting(false);
+                  }
                 }}
-                className="w-full py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black shadow-sm transition cursor-pointer flex items-center justify-center gap-1.5"
+                className="w-full py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white text-xs font-black shadow-sm transition cursor-pointer flex items-center justify-center gap-1.5"
               >
                 <ShieldCheck className="w-4 h-4" />
-                <span>الدخول الفوري إلى حسابك المسجل ({boundSingleAccount.name} — {boundSingleAccount.phone})</span>
+                <span>
+                  {isSubmitting
+                    ? 'جارٍ الدخول واسترجاع بياناتك...'
+                    : `الدخول الفوري إلى حسابك المسجل (${boundSingleAccount.name} — ${boundSingleAccount.phone})`}
+                </span>
               </button>
               <button
                 type="button"
@@ -673,9 +693,14 @@ export const AccountView: React.FC<AccountViewProps> = ({
             <div className="flex gap-2 pt-2">
               <button
                 type="submit"
-                className="flex-1 h-11 rounded-xl bg-gradient-to-r from-emerald-600 to-green-600 text-white font-black text-xs shadow-md hover:from-emerald-700 hover:to-green-700 transition cursor-pointer"
+                disabled={isSubmitting}
+                className="flex-1 h-11 rounded-xl bg-gradient-to-r from-emerald-600 to-green-600 disabled:opacity-60 text-white font-black text-xs shadow-md hover:from-emerald-700 hover:to-green-700 transition cursor-pointer"
               >
-                {isEditing ? 'حفظ التعديلات' : 'تسجيل الحساب والحصول على 50ن'}
+                {isSubmitting
+                  ? 'جارٍ التسجيل وحفظ البيانات...'
+                  : isEditing
+                  ? 'حفظ التعديلات'
+                  : 'تسجيل الحساب والحصول على 50ن'}
               </button>
               {isEditing && (
                 <button

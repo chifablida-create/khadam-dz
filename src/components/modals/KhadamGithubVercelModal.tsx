@@ -2,11 +2,48 @@ import React, { useState, useEffect } from 'react';
 import { FolderGit2, X, ExternalLink, Download, Copy, Check, Rocket, ShieldCheck } from 'lucide-react';
 import { buildAllKhadamGitHubRepoFiles } from '../../utils/khadamGithubFilesBuilder';
 import { getPublicAppUrl } from '../../utils/appUrl';
+import { hasLocalExpressBackend } from '../../hooks/useKeepAlive';
 import {
   buildPlayConsoleDataSafetyQuickCsv,
   buildPlayConsoleDataSafetyFullCsv,
   downloadCsvFileOnPhone
 } from '../../utils/playStoreCsvGenerator';
+
+function utf8ToBase64(text: string): string {
+  const bytes = new TextEncoder().encode(text);
+  let binary = '';
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  return btoa(binary);
+}
+
+async function fetchJsonSafe(
+  url: string,
+  options?: RequestInit,
+  timeoutMs = 15000
+): Promise<{ ok: boolean; status: number; data: any }> {
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+  try {
+    const res = await fetch(url, {
+      ...options,
+      ...(controller ? { signal: controller.signal } : {})
+    });
+    const ct = res.headers.get('content-type') || '';
+    const raw = await res.text();
+    if (!ct.includes('application/json') && !raw.trim().startsWith('{') && !raw.trim().startsWith('[')) {
+      return { ok: false, status: res.status, data: null };
+    }
+    const parsed = JSON.parse(raw);
+    return { ok: res.ok, status: res.status, data: parsed };
+  } catch {
+    return { ok: false, status: 0, data: null };
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
 
 interface SyncFileItem {
   path: string;
@@ -28,6 +65,7 @@ export const KhadamGithubVercelModal: React.FC<KhadamGithubVercelModalProps> = (
   const [ghTokenInput, setGhTokenInput] = useState<string>('');
   const [ghRepoInput, setGhRepoInput] = useState<string>('khadam-dz');
   const [isPushingToGithub, setIsPushingToGithub] = useState<boolean>(false);
+  const [ghPushProgress, setGhPushProgress] = useState<string>('');
   const [ghPushResult, setGhPushResult] = useState<{
     success: boolean;
     message: string;
@@ -62,14 +100,20 @@ export const KhadamGithubVercelModal: React.FC<KhadamGithubVercelModalProps> = (
   const runVercelPauseCheck = async (customToken?: string) => {
     setIsCheckingPause(true);
     try {
-      const r = await fetch('/api/vercel/check-pause', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ token: (customToken ?? vercelTokenInput).trim() })
-      });
-      const d = await r.json();
-      if (d?.success) {
-        setPauseStatus(d);
+      const targetUrl = hasLocalExpressBackend()
+        ? '/api/vercel/check-pause'
+        : 'https://ais-pre-xlv6qxqnnf5qh6djqimeul-84338738632.europe-west2.run.app/api/vercel/check-pause';
+      const { ok, data } = await fetchJsonSafe(
+        targetUrl,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ token: (customToken ?? vercelTokenInput).trim() })
+        },
+        8000
+      );
+      if (ok && data?.success) {
+        setPauseStatus(data);
       }
     } catch {
       // ignore
@@ -80,25 +124,24 @@ export const KhadamGithubVercelModal: React.FC<KhadamGithubVercelModalProps> = (
 
   useEffect(() => {
     if (isOpen) {
-      fetch('/api/khadam-dz/sync-files')
-        .then((r) => r.json())
-        .then((d) => {
-          if (d?.success && Array.isArray(d.files)) {
-            setLiveSyncFiles(d.files);
-          } else {
-            throw new Error('fallback');
+      const loadSyncFiles = async () => {
+        if (hasLocalExpressBackend()) {
+          const localRes = await fetchJsonSafe('/api/khadam-dz/sync-files', undefined, 6000);
+          if (localRes.ok && localRes.data?.success && Array.isArray(localRes.data.files)) {
+            setLiveSyncFiles(localRes.data.files);
+            return;
           }
-        })
-        .catch(() => {
-          fetch('https://ais-pre-xlv6qxqnnf5qh6djqimeul-84338738632.europe-west2.run.app/api/khadam-dz/sync-files')
-            .then((r) => r.json())
-            .then((d) => {
-              if (d?.success && Array.isArray(d.files)) {
-                setLiveSyncFiles(d.files);
-              }
-            })
-            .catch(() => {});
-        });
+        }
+        const remoteRes = await fetchJsonSafe(
+          'https://ais-pre-xlv6qxqnnf5qh6djqimeul-84338738632.europe-west2.run.app/api/khadam-dz/sync-files',
+          undefined,
+          6000
+        );
+        if (remoteRes.ok && remoteRes.data?.success && Array.isArray(remoteRes.data.files)) {
+          setLiveSyncFiles(remoteRes.data.files);
+        }
+      };
+      loadSyncFiles();
       runVercelPauseCheck('');
     }
   }, [isOpen]);
@@ -146,8 +189,282 @@ export const KhadamGithubVercelModal: React.FC<KhadamGithubVercelModalProps> = (
     });
   };
 
+  const pushDirectlyFromBrowserToGithub = async (
+    cleanToken: string,
+    rawRepoInput: string
+  ): Promise<{
+    success: boolean;
+    owner?: string;
+    repoName?: string;
+    repoUrl?: string;
+    livePagesUrl?: string;
+    vercelImportUrl?: string;
+    filesTransferredCount?: number;
+    error?: string;
+  }> => {
+    const ghHeaders: Record<string, string> = {
+      Authorization: `Bearer ${cleanToken}`,
+      Accept: 'application/vnd.github+json',
+      'Content-Type': 'application/json',
+      'X-GitHub-Api-Version': '2022-11-28'
+    };
+
+    const rawTrimmed = rawRepoInput.trim().replace(/^https?:\/\/github\.com\//i, '').replace(/\.git$/i, '');
+    const parts = rawTrimmed.split('/').filter(Boolean);
+    let owner = parts.length >= 2 ? parts[0] : '';
+    const repoName =
+      (parts.length >= 2 ? parts[1] : parts[0] || 'khadam-dz')
+        .replace(/[^a-zA-Z0-9._-]/g, '-')
+        .replace(/^-+|-+$/g, '') || 'khadam-dz';
+
+    setGhPushProgress('⏳ جاري التحقق من التوكن على GitHub...');
+    const userRes = await fetch('https://api.github.com/user', { headers: ghHeaders });
+    if (userRes.ok) {
+      const userData: any = await userRes.json().catch(() => ({}));
+      if (!owner && userData?.login) {
+        owner = String(userData.login);
+      }
+    } else if (userRes.status === 401) {
+      return {
+        success: false,
+        error:
+          'رمز التوكن مرفوض من GitHub (401). تأكد من نسخ التوكن كاملاً بدون مسافات وأنه غير منتهي الصلاحية بصلاحية repo.'
+      };
+    }
+
+    if (!owner) {
+      owner = 'chifablida-create';
+    }
+
+    setGhPushProgress(`⏳ جاري فحص المستودع ${owner}/${repoName}...`);
+    let repoData: any = null;
+    const checkRepoRes = await fetch(`https://api.github.com/repos/${owner}/${repoName}`, {
+      headers: ghHeaders
+    });
+
+    if (checkRepoRes.ok) {
+      repoData = await checkRepoRes.json();
+    } else if (checkRepoRes.status === 401 || checkRepoRes.status === 403) {
+      const errBody = await checkRepoRes.json().catch(() => ({}));
+      return {
+        success: false,
+        error: `توكن GitHub لا يملك صلاحية الكتابة على ${owner}/${repoName}: ${errBody.message || checkRepoRes.status}`
+      };
+    } else {
+      const createRepoRes = await fetch('https://api.github.com/user/repos', {
+        method: 'POST',
+        headers: ghHeaders,
+        body: JSON.stringify({
+          name: repoName,
+          description: 'خدّام ديزاد (Khadam DZ) - المنصة الجزائرية لربط الحرفيين مع الزبائن عبر 58 ولاية',
+          private: false,
+          auto_init: true
+        })
+      });
+      if (!createRepoRes.ok) {
+        const errBody = await createRepoRes.json().catch(() => ({}));
+        return {
+          success: false,
+          error: `تعذر العثور على المستودع أو إنشائه (${owner}/${repoName}): ${errBody.message || createRepoRes.status}`
+        };
+      }
+      repoData = await createRepoRes.json();
+      await new Promise((r) => setTimeout(r, 1200));
+    }
+
+    const defaultBranch = repoData.default_branch || 'main';
+
+    let refRes = await fetch(
+      `https://api.github.com/repos/${owner}/${repoName}/git/ref/heads/${defaultBranch}`,
+      { headers: ghHeaders }
+    );
+    if (!refRes.ok) {
+      await fetch(`https://api.github.com/repos/${owner}/${repoName}/contents/README.md`, {
+        method: 'PUT',
+        headers: ghHeaders,
+        body: JSON.stringify({
+          message: 'Initial commit: README.md',
+          content: utf8ToBase64('# Khadam DZ\n'),
+          branch: defaultBranch
+        })
+      });
+      await new Promise((r) => setTimeout(r, 1000));
+      refRes = await fetch(
+        `https://api.github.com/repos/${owner}/${repoName}/git/ref/heads/${defaultBranch}`,
+        { headers: ghHeaders }
+      );
+    }
+
+    if (!refRes.ok) {
+      return {
+        success: false,
+        error: 'تعذر الوصول إلى الفرع الرئيسي للمستودع. تأكد من تفعيل صلاحية repo (أو Contents: Read and write) للتوكن.'
+      };
+    }
+
+    const refData: any = await refRes.json();
+    const latestCommitSha = refData?.object?.sha;
+    if (!latestCommitSha) {
+      return { success: false, error: 'تعذر قراءة آخر Commit في المستودع.' };
+    }
+
+    setGhPushProgress('⏳ جاري تجهيز حزمة ملفات التطبيق...');
+    const filesMap = new Map<string, string>();
+
+    // 1) Try full real project bundle from backend if reachable
+    const bundleUrl = hasLocalExpressBackend()
+      ? '/api/github/real-bundle'
+      : 'https://ais-pre-xlv6qxqnnf5qh6djqimeul-84338738632.europe-west2.run.app/api/github/real-bundle';
+    const bundleRes = await fetchJsonSafe(bundleUrl, undefined, 6000);
+    if (bundleRes.ok && bundleRes.data?.success && Array.isArray(bundleRes.data.files)) {
+      for (const f of bundleRes.data.files) {
+        if (f?.path && f?.contentBase64) {
+          filesMap.set(String(f.path), String(f.contentBase64));
+        }
+      }
+    }
+
+    // 2) Always ensure core generated repo files & live sync files are included
+    for (const f of khadamRepoFiles) {
+      if (f?.filename && f?.content && !filesMap.has(f.filename)) {
+        filesMap.set(f.filename, utf8ToBase64(f.content));
+      }
+    }
+    for (const sf of liveSyncFiles) {
+      if (sf?.path && sf?.content) {
+        filesMap.set(sf.path, utf8ToBase64(sf.content));
+      }
+    }
+
+    const entries = Array.from(filesMap.entries()).map(([filePath, base64]) => ({
+      path: filePath,
+      base64
+    }));
+    if (entries.length === 0) {
+      return { success: false, error: 'لم يتم العثور على ملفات للرفع.' };
+    }
+
+    const treeItems: Array<{ path: string; mode: string; type: string; sha: string }> = [];
+    const BATCH = 8;
+    for (let i = 0; i < entries.length; i += BATCH) {
+      const batch = entries.slice(i, i + BATCH);
+      setGhPushProgress(
+        `⏳ جاري رفع الملفات مباشرة إلى GitHub (${Math.min(i + batch.length, entries.length)}/${entries.length})...`
+      );
+      const resBatch = await Promise.all(
+        batch.map(async (entry) => {
+          try {
+            const bRes = await fetch(`https://api.github.com/repos/${owner}/${repoName}/git/blobs`, {
+              method: 'POST',
+              headers: ghHeaders,
+              body: JSON.stringify({ content: entry.base64, encoding: 'base64' })
+            });
+            if (!bRes.ok) return null;
+            const bData: any = await bRes.json();
+            return bData?.sha
+              ? { path: entry.path, mode: '100644', type: 'blob', sha: String(bData.sha) }
+              : null;
+          } catch {
+            return null;
+          }
+        })
+      );
+      for (const it of resBatch) {
+        if (it) treeItems.push(it);
+      }
+    }
+
+    if (treeItems.length === 0) {
+      return {
+        success: false,
+        error: 'فشل رفع الملفات إلى GitHub. تحقق من صلاحية الكتابة (Contents: Read & Write / repo) في التوكن.'
+      };
+    }
+
+    setGhPushProgress('⏳ جاري حفظ التحديث وتفعيل النشر على Vercel...');
+    let treeRes = await fetch(`https://api.github.com/repos/${owner}/${repoName}/git/trees`, {
+      method: 'POST',
+      headers: ghHeaders,
+      body: JSON.stringify({ base_tree: latestCommitSha, tree: treeItems })
+    });
+
+    if (!treeRes.ok) {
+      const withoutWorkflows = treeItems.filter((t) => !t.path.startsWith('.github/workflows/'));
+      treeRes = await fetch(`https://api.github.com/repos/${owner}/${repoName}/git/trees`, {
+        method: 'POST',
+        headers: ghHeaders,
+        body: JSON.stringify({ base_tree: latestCommitSha, tree: withoutWorkflows })
+      });
+    }
+
+    if (!treeRes.ok) {
+      const errBody = await treeRes.json().catch(() => ({}));
+      return {
+        success: false,
+        error: `تعذر إنشاء شجرة الملفات على GitHub: ${errBody.message || treeRes.status}`
+      };
+    }
+
+    const treeData: any = await treeRes.json();
+    const commitRes = await fetch(`https://api.github.com/repos/${owner}/${repoName}/git/commits`, {
+      method: 'POST',
+      headers: ghHeaders,
+      body: JSON.stringify({
+        message: '🚀 تحديث خدّام ديزاد — الحذف النهائي والمراسلة المباشرة',
+        tree: treeData.sha,
+        parents: [latestCommitSha]
+      })
+    });
+
+    if (!commitRes.ok) {
+      const errBody = await commitRes.json().catch(() => ({}));
+      return {
+        success: false,
+        error: `تعذر إنشاء الـ Commit على GitHub: ${errBody.message || commitRes.status}`
+      };
+    }
+
+    const commitData: any = await commitRes.json();
+    const refPatchRes = await fetch(
+      `https://api.github.com/repos/${owner}/${repoName}/git/refs/heads/${defaultBranch}`,
+      {
+        method: 'PATCH',
+        headers: ghHeaders,
+        body: JSON.stringify({ sha: commitData.sha, force: true })
+      }
+    );
+
+    if (!refPatchRes.ok) {
+      const errBody = await refPatchRes.json().catch(() => ({}));
+      return {
+        success: false,
+        error: `تعذر تحديث الفرع ${defaultBranch}: ${errBody.message || refPatchRes.status}`
+      };
+    }
+
+    await fetch(
+      `https://api.github.com/repos/${owner}/${repoName}/actions/workflows/deploy.yml/dispatches`,
+      {
+        method: 'POST',
+        headers: ghHeaders,
+        body: JSON.stringify({ ref: defaultBranch })
+      }
+    ).catch(() => {});
+
+    const repoUrl = `https://github.com/${owner}/${repoName}`;
+    return {
+      success: true,
+      owner,
+      repoName,
+      repoUrl,
+      livePagesUrl: `https://${owner}.github.io/${repoName}/`,
+      vercelImportUrl: `https://vercel.com/new/import?s=${encodeURIComponent(repoUrl)}&project-name=khadam-dz`,
+      filesTransferredCount: treeItems.length
+    };
+  };
+
   const handleDirectPushToGithub = async () => {
-    const cleanToken = ghTokenInput.trim();
+    const cleanToken = ghTokenInput.trim().replace(/^['"`\s]+|['"`\s]+$/g, '');
     if (!cleanToken) {
       setGhPushResult({
         success: false,
@@ -158,52 +475,85 @@ export const KhadamGithubVercelModal: React.FC<KhadamGithubVercelModalProps> = (
 
     setIsPushingToGithub(true);
     setGhPushResult(null);
+    setGhPushProgress('⏳ جاري الاتصال وتجهيز الرفع...');
 
     try {
-      const res = await fetch('/api/github/push', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          token: cleanToken,
-          repoName: ghRepoInput.trim() || 'khadam-dz',
-          isPrivate: false
-        })
-      });
-      const data = await res.json();
-      if (res.ok && data.success) {
+      const targetRepo = ghRepoInput.trim() || 'khadam-dz';
+
+      // 1) Try local Express backend only when running on Express (AI Studio / localhost:3000)
+      if (hasLocalExpressBackend()) {
+        const localRes = await fetchJsonSafe(
+          '/api/github/push',
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              token: cleanToken,
+              repoName: targetRepo,
+              isPrivate: false
+            })
+          },
+          28000
+        );
+
+        if (localRes.data) {
+          if (localRes.ok && localRes.data.success) {
+            setGhPushResult({
+              success: true,
+              message: `✅ تم رفع ومطابقة جميع الملفات (${localRes.data.filesTransferredCount} ملف) مباشرة في مستودعك ${localRes.data.owner}/${localRes.data.repoName}! سيقوم Vercel بتحديث موقعك تلقائياً خلال 45 ثانية.`,
+              liveUrl: localRes.data.livePagesUrl,
+              repoUrl: localRes.data.repoUrl,
+              vercelImportUrl:
+                localRes.data.vercelImportUrl ||
+                `https://vercel.com/new/import?s=${encodeURIComponent(
+                  localRes.data.repoUrl || 'https://github.com/chifablida-create/khadam-dz'
+                )}&project-name=khadam-dz`
+            });
+            return;
+          }
+          if (localRes.status === 400 || localRes.status === 401 || localRes.status === 403) {
+            setGhPushResult({
+              success: false,
+              message: `❌ ${localRes.data.error || 'تحقق من صلاحية التوكن'}`
+            });
+            return;
+          }
+        }
+      }
+
+      // 2) Direct Browser-to-GitHub API push (works 100% from Vercel, GitHub Pages, and mobile!)
+      const directRes = await pushDirectlyFromBrowserToGithub(cleanToken, targetRepo);
+      if (directRes.success) {
         setGhPushResult({
           success: true,
-          message: `✅ تم رفع ومطابقة جميع الملفات (${data.filesTransferredCount} ملف شاملة لوحة الإدارة الجديدة، أمان كلمة السر، الـ RIP الرسمي، وأزرار الحرفي) مباشرة في مستودعك ${data.owner}/${data.repoName}! سيقوم Vercel بتحديث موقعك تلقائياً خلال 45 ثانية.`,
-          liveUrl: data.livePagesUrl,
-          repoUrl: data.repoUrl,
-          vercelImportUrl:
-            data.vercelImportUrl ||
-            `https://vercel.com/new/import?s=${encodeURIComponent(
-              data.repoUrl || 'https://github.com/chifablida-create/khadam-dz'
-            )}&project-name=khadam-dz`
+          message: `✅ تم رفع ومطابقة الملفات (${directRes.filesTransferredCount} ملف) مباشرة إلى مستودعك ${directRes.owner}/${directRes.repoName}! سيقوم Vercel بتحديث موقعك تلقائياً خلال 45 ثانية.`,
+          liveUrl: directRes.livePagesUrl,
+          repoUrl: directRes.repoUrl,
+          vercelImportUrl: directRes.vercelImportUrl
         });
       } else {
         setGhPushResult({
           success: false,
-          message: `❌ ${data.error || 'تعذر الرفع المباشر إلى GitHub'}`
+          message: `❌ ${directRes.error || 'تعذر الرفع إلى GitHub — تأكد من صحة التوكن وصلاحية repo.'}`
         });
       }
-    } catch {
+    } catch (err: any) {
       setGhPushResult({
         success: false,
-        message: '❌ تعذر الاتصال بالسيرفر، يمكنك استخدام أزرار نسخ ولصق الملفات بالأسفل.'
+        message: `❌ ${err?.message || 'حدث خطأ أثناء الاتصال بـ GitHub، تحقق من الإنترنت وصحة التوكن.'}`
       });
     } finally {
+      setGhPushProgress('');
       setIsPushingToGithub(false);
     }
   };
 
   const handleDirectDeployToVercel = async () => {
-    const cleanToken = vercelTokenInput.trim();
+    const cleanToken = vercelTokenInput.trim().replace(/^['"`\s]+|['"`\s]+$/g, '');
     if (!cleanToken) {
       setVercelDeployResult({
         success: false,
-        message: '⚠️ يرجى لصق Vercel Token أولاً، أو اضغط زر «▲ ربط ونشر khadam-dz على Vercel الآن» بالأعلى لربط مستودعك بدون Token.'
+        message: '⚠️ يرجى لصق Vercel Token أولاً، أو ارفع الملفات لـ GitHub وسيتم البناء على Vercel تلقائياً.'
       });
       return;
     }
@@ -212,32 +562,84 @@ export const KhadamGithubVercelModal: React.FC<KhadamGithubVercelModalProps> = (
     setVercelDeployResult(null);
 
     try {
-      const res = await fetch('/api/vercel/deploy', {
+      if (hasLocalExpressBackend()) {
+        const localRes = await fetchJsonSafe(
+          '/api/vercel/deploy',
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              token: cleanToken,
+              projectName: 'khadam-dz-adua'
+            })
+          },
+          45000
+        );
+        if (localRes.data) {
+          if (localRes.ok && localRes.data.success) {
+            setVercelDeployResult({
+              success: true,
+              message:
+                '✅ تم تحديث ونشر النسخة النظيفة على رابطك الرسمي khadam-dz-adua.vercel.app بنجاح (READY)!',
+              liveVercelUrl: localRes.data.liveVercelUrl || 'https://khadam-dz-adua.vercel.app'
+            });
+            return;
+          }
+          setVercelDeployResult({
+            success: false,
+            message: `❌ ${localRes.data.error || 'تعذر النشر المباشر على Vercel'}`
+          });
+          return;
+        }
+      }
+
+      // Direct Browser-to-Vercel REST fallback (for when running from khadam-dz-adua.vercel.app)
+      const listRes = await fetch(
+        'https://api.vercel.com/v6/deployments?app=khadam-dz-adua&limit=1',
+        { headers: { Authorization: `Bearer ${cleanToken}` } }
+      );
+      if (!listRes.ok) {
+        const errBody = await listRes.json().catch(() => ({}));
+        setVercelDeployResult({
+          success: false,
+          message: `❌ رفض Vercel التوكن أو لم يجد المشروع (${listRes.status}): ${errBody?.error?.message || ''}`
+        });
+        return;
+      }
+      const listData: any = await listRes.json();
+      const latestId = listData?.deployments?.[0]?.uid;
+      const redeployBody = latestId
+        ? { name: 'khadam-dz-adua', deploymentId: latestId, target: 'production' }
+        : {
+            name: 'khadam-dz-adua',
+            target: 'production',
+            gitSource: { type: 'github', org: 'chifablida-create', repo: 'khadam-dz', ref: 'main' }
+          };
+      const depRes = await fetch('https://api.vercel.com/v13/deployments', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          token: cleanToken,
-          projectName: 'khadam-dz-adua'
-        })
+        headers: {
+          Authorization: `Bearer ${cleanToken}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify(redeployBody)
       });
-      const data = await res.json();
-      if (res.ok && data.success) {
+      const depData: any = await depRes.json().catch(() => ({}));
+      if (depRes.ok) {
         setVercelDeployResult({
           success: true,
-          message:
-            '✅ تم تحديث ونشر النسخة النظيفة على رابطك الرسمي khadam-dz-adua.vercel.app بنجاح (READY)!',
-          liveVercelUrl: data.liveVercelUrl || 'https://khadam-dz-adua.vercel.app'
+          message: '✅ تم إرسال أمر إعادة البناء والنشر إلى khadam-dz-adua.vercel.app بنجاح!',
+          liveVercelUrl: 'https://khadam-dz-adua.vercel.app'
         });
       } else {
         setVercelDeployResult({
           success: false,
-          message: `❌ ${data.error || 'تعذر النشر المباشر على Vercel'}`
+          message: `❌ ${depData?.error?.message || 'تعذر النشر على Vercel'}`
         });
       }
-    } catch {
+    } catch (err: any) {
       setVercelDeployResult({
         success: false,
-        message: '❌ تعذر الاتصال بالسيرفر، استخدم زر ربط مستودع GitHub مع Vercel بالأعلى.'
+        message: `❌ ${err?.message || 'تعذر الاتصال بـ Vercel، تحقق من الشبكة والتوكن.'}`
       });
     } finally {
       setIsDeployingToVercel(false);
@@ -803,14 +1205,14 @@ export const KhadamGithubVercelModal: React.FC<KhadamGithubVercelModalProps> = (
               </div>
               <div>
                 <label className="text-[11px] font-black text-slate-600 block mb-1">
-                  رمز الوصول الشخصي (GitHub Personal Access Token - يبدأ بـ ghp_):
+                  رمز الوصول الشخصي (GitHub Token — يدعم ghp_ و github_pat_):
                 </label>
                 <input
                   type="password"
                   dir="ltr"
                   value={ghTokenInput}
                   onChange={(e) => setGhTokenInput(e.target.value)}
-                  placeholder="ghp_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+                  placeholder="ghp_... أو github_pat_..."
                   className="w-full h-10 rounded-xl border border-slate-300 bg-white px-3 font-mono font-bold text-xs outline-none focus:border-emerald-600"
                 />
               </div>
@@ -820,12 +1222,12 @@ export const KhadamGithubVercelModal: React.FC<KhadamGithubVercelModalProps> = (
               type="button"
               disabled={isPushingToGithub}
               onClick={handleDirectPushToGithub}
-              className="w-full h-11 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-black text-xs sm:text-sm flex items-center justify-center gap-2 shadow-md cursor-pointer"
+              className="w-full h-11 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-white font-black text-xs sm:text-sm flex items-center justify-center gap-2 shadow-md cursor-pointer"
             >
               <Rocket className="w-4 h-4 text-emerald-400" />
               <span>
                 {isPushingToGithub
-                  ? '⏳ جاري رفع كل ملفات khadam-dz إلى GitHub...'
+                  ? ghPushProgress || '⏳ جاري رفع كل ملفات khadam-dz إلى GitHub...'
                   : '🚀 رفع وربط كل ملفات khadam-dz الآن'}
               </span>
             </button>
