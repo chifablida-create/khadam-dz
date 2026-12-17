@@ -439,7 +439,7 @@ export function mapDemandeRowToRequestItem(row) {
   if (!row) return null;
   if (String(row.status || '') === 'craftsman_ad_hidden') return null;
   const { text: cleanDesc, meta } = unpackTextAndMeta(row.message || '');
-  if (Boolean(meta.deleted)) return null;
+  if (Boolean(meta.deleted) || Boolean(meta.kdzRecordType)) return null;
   const rawId =
     row.id !== undefined && row.id !== null
       ? String(row.id)
@@ -620,6 +620,21 @@ export function buildDzPhoneVariants(rawPhone) {
   return Array.from(candidates).filter(Boolean);
 }
 
+const DEMO_SEED_IDS_IN_SUPABASE = new Set(['c1', 'cp1', 'cp2', 'cp3', 'cp4', 'cp5', 'cp6']);
+
+export function sortCraftsmenNewestFirst(list) {
+  if (!Array.isArray(list)) return [];
+  return [...list].sort((a, b) => {
+    const aIsDemo = !a || DEMO_SEED_IDS_IN_SUPABASE.has(String(a.id || ''));
+    const bIsDemo = !b || DEMO_SEED_IDS_IN_SUPABASE.has(String(b.id || ''));
+    if (aIsDemo !== bIsDemo) return aIsDemo ? 1 : -1;
+    const aTs = Number(a?.createdAt || 0);
+    const bTs = Number(b?.createdAt || 0);
+    if (bTs !== aTs) return bTs - aTs;
+    return 0;
+  });
+}
+
 export function mapArtisanRowToCraftsmanUser(row) {
   if (!row) return null;
   const { text: cleanBio, meta } = unpackTextAndMeta(row.description || '');
@@ -657,6 +672,14 @@ export function mapArtisanRowToCraftsmanUser(row) {
       : Number(row.price ?? meta.points ?? 50);
 
   const adminMsgs = sanitizeCompactAdminMessages(meta.adminMessages);
+  const rowCreatedTs = row.created_at ? new Date(row.created_at).getTime() : 0;
+  const metaCreatedTs = typeof meta.createdAt === 'number' ? meta.createdAt : 0;
+  const createdAtVal =
+    !Number.isNaN(rowCreatedTs) && rowCreatedTs > 0
+      ? rowCreatedTs
+      : !Number.isNaN(metaCreatedTs) && metaCreatedTs > 0
+      ? metaCreatedTs
+      : undefined;
 
   const mapped = {
     id: rawId,
@@ -678,6 +701,7 @@ export function mapArtisanRowToCraftsmanUser(row) {
       ? meta.workPhotos.filter((p) => p && p.imageUrl).slice(0, 3)
       : undefined,
     portfolioUpdatedAt: typeof meta.portfolioUpdatedAt === 'number' ? meta.portfolioUpdatedAt : undefined,
+    ...(createdAtVal ? { createdAt: createdAtVal } : {}),
     ...(adminMsgs.length > 0 ? { adminMessages: adminMsgs } : {})
   };
   guardianArtisansById.set(String(mapped.id), mapped);
@@ -710,6 +734,12 @@ export function mapCraftsmanUserToArtisanPayload(craftsman, revealedPhonesList) 
     baseCount: craftsman.baseCount ?? 12,
     complaints: craftsman.complaints ?? 0,
     isVip: Boolean(craftsman.isVip),
+    createdAt:
+      typeof craftsman.createdAt === 'number' && craftsman.createdAt > 0
+        ? Math.floor(craftsman.createdAt)
+        : typeof existingStored?.createdAt === 'number' && existingStored.createdAt > 0
+        ? Math.floor(existingStored.createdAt)
+        : Date.now(),
     revealedPhones: Array.isArray(revealedPhonesList)
       ? revealedPhonesList
       : Array.isArray(craftsman.revealedPhones)
@@ -738,7 +768,9 @@ function emitGuardianSyncToReact(detail) {
   if (typeof window === 'undefined') return;
   try {
     const sortedRequests = sortRequestsNewestFirst(Array.from(guardianDemandesById.values()));
-    const uniqueCraftsmen = deduplicateCraftsmenByPhone(Array.from(guardianArtisansById.values()));
+    const uniqueCraftsmen = sortCraftsmenNewestFirst(
+      deduplicateCraftsmenByPhone(Array.from(guardianArtisansById.values()))
+    );
     window.dispatchEvent(
       new CustomEvent('khadam:supabase-sync', {
         detail: {
@@ -843,12 +875,16 @@ export async function fetchDemandesFromSupabase(maxPages = 3) {
       const { data, error } = await supabase
         .from('demandes')
         .select('*')
+        .neq('status', 'craftsman_ad_hidden')
         .order('created_at', { ascending: false })
         .range(from, to);
 
       if (error) {
         if (page === 0) {
-          const fallback = await supabase.from('demandes').select('*');
+          const fallback = await supabase
+            .from('demandes')
+            .select('*')
+            .neq('status', 'craftsman_ad_hidden');
           if (fallback.error || !Array.isArray(fallback.data)) return null;
           return sortRequestsNewestFirst(
             fallback.data.map(mapDemandeRowToRequestItem).filter(Boolean)
@@ -865,6 +901,142 @@ export async function fetchDemandesFromSupabase(maxPages = 3) {
     );
   } catch {
     return null;
+  }
+}
+
+export async function saveRatingToSupabase(rating) {
+  if (!rating || !rating.id) return null;
+  const rawId = String(rating.id).trim();
+  const rowId = rawId.startsWith('kdz_rating_') ? rawId : `kdz_rating_${rawId}`;
+  const cleanRating = {
+    id: rawId,
+    requestId: String(rating.requestId || `req_${rawId}`).trim(),
+    craftsmanId: String(rating.craftsmanId || '').trim(),
+    craftsmanName: String(rating.craftsmanName || 'حرفي معتمد').trim().slice(0, 120),
+    craft: normalizeCraftLabel(rating.craft),
+    wilaya: String(rating.wilaya || '16 الجزائر').trim().slice(0, 80),
+    stars: Math.min(5, Math.max(1, Math.round(Number(rating.stars) || 5))),
+    comment: String(rating.comment || 'عمل متقن واحترافي').trim().slice(0, 300),
+    customerPhone: String(rating.customerPhone || '').trim().slice(0, 40),
+    customerName: String(rating.customerName || 'زبون خدّام DZ').trim().slice(0, 120),
+    requestTitle: String(rating.requestTitle || '').trim().slice(0, 200),
+    createdAt: typeof rating.createdAt === 'number' && rating.createdAt > 0 ? rating.createdAt : Date.now()
+  };
+
+  const payload = {
+    id: rowId,
+    title: 'طلب منتهي ومؤرشف',
+    desc: 'تقييم معتمد',
+    craft: cleanRating.craft,
+    wilaya: cleanRating.wilaya,
+    phone: '0550000000',
+    status: 'craftsman_ad_hidden',
+    priority: false,
+    is_customer_own: false,
+    client_name: 'طلب منتهي ومؤرشف',
+    client_phone: '0550000000',
+    metier: cleanRating.craft,
+    message: packTextWithMeta('تقييم معتمد', {
+      kdzRecordType: 'rating',
+      isCraftsmanAd: true,
+      rating: cleanRating
+    }),
+    created_at: new Date(cleanRating.createdAt).toISOString()
+  };
+
+  try {
+    const { error } = await supabase.from('demandes').upsert([payload], { onConflict: 'id' });
+    if (!error) {
+      broadcastRealtimeEvent('rating_updated', cleanRating);
+      emitGuardianSyncToReact({ type: 'rating_updated', rating: cleanRating });
+      return cleanRating;
+    }
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
+export async function saveRechargeToSupabase(rec) {
+  if (!rec || !rec.id) return null;
+  const rawId = String(rec.id).trim();
+  const rowId = rawId.startsWith('kdz_recharge_') ? rawId : `kdz_recharge_${rawId}`;
+  const cleanRec = {
+    id: rawId,
+    user: String(rec.user || 'حرفي').trim().slice(0, 120),
+    phone: String(rec.phone || '0550000000').trim().slice(0, 40),
+    amount: Math.max(0, Number(rec.amount) || 0),
+    pts: Math.max(0, Math.round(Number(rec.pts) || 0)),
+    receiptName: String(rec.receiptName || 'receipt.jpg').slice(0, 160),
+    status: rec.status === 'approved' || rec.status === 'rejected' ? rec.status : 'pending',
+    createdAt: typeof rec.createdAt === 'number' && rec.createdAt > 0 ? rec.createdAt : Date.now(),
+    autoApproved: Boolean(rec.autoApproved)
+  };
+
+  const payload = {
+    id: rowId,
+    title: 'طلب منتهي ومؤرشف',
+    desc: 'شحن رصيد',
+    craft: 'بلومبي',
+    wilaya: '16 الجزائر',
+    phone: '0550000000',
+    status: 'craftsman_ad_hidden',
+    priority: false,
+    is_customer_own: false,
+    client_name: 'طلب منتهي ومؤرشف',
+    client_phone: '0550000000',
+    metier: 'بلومبي',
+    message: packTextWithMeta('شحن رصيد', {
+      kdzRecordType: 'recharge',
+      isCraftsmanAd: true,
+      recharge: cleanRec
+    }),
+    created_at: new Date(cleanRec.createdAt).toISOString()
+  };
+
+  try {
+    const { error } = await supabase.from('demandes').upsert([payload], { onConflict: 'id' });
+    if (!error) {
+      broadcastRealtimeEvent('recharge_updated', cleanRec);
+      emitGuardianSyncToReact({ type: 'recharge_updated', recharge: cleanRec });
+      return cleanRec;
+    }
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
+export async function fetchRatingsAndRechargesFromSupabase() {
+  try {
+    const { data, error } = await supabase
+      .from('demandes')
+      .select('id, message, created_at')
+      .eq('status', 'craftsman_ad_hidden')
+      .order('created_at', { ascending: false })
+      .limit(200);
+
+    if (error || !Array.isArray(data)) {
+      return { ratings: [], recharges: [] };
+    }
+
+    const ratings = [];
+    const recharges = [];
+    for (const row of data) {
+      if (!row || !row.message) continue;
+      const { meta } = unpackTextAndMeta(row.message);
+      if (meta?.kdzRecordType === 'rating' && meta.rating?.id) {
+        ratings.push(meta.rating);
+      } else if (meta?.kdzRecordType === 'recharge' && meta.recharge?.id) {
+        recharges.push(meta.recharge);
+      }
+    }
+    return {
+      ratings: ratings.sort((a, b) => Number(b?.createdAt || 0) - Number(a?.createdAt || 0)),
+      recharges: recharges.sort((a, b) => Number(b?.createdAt || 0) - Number(a?.createdAt || 0))
+    };
+  } catch {
+    return { ratings: [], recharges: [] };
   }
 }
 
@@ -971,19 +1143,24 @@ export async function deleteDemandeFromSupabase(reqOrId) {
 
     if (rawId) {
       let deletedOk = false;
-      const { error: delErr } = await supabase.from('demandes').delete().eq('id', rawId);
-      if (!delErr) {
+      const { data: delData, error: delErr } = await supabase
+        .from('demandes')
+        .delete()
+        .eq('id', rawId)
+        .select('id');
+      if (!delErr && Array.isArray(delData) && delData.length > 0) {
         deletedOk = true;
       }
       if (!deletedOk) {
-        // Fallback tombstone update if delete is restricted on any client
+        // Fallback tombstone update when Supabase RLS blocks anonymous DELETE
         await supabase
           .from('demandes')
           .update({
-            status: 'completed',
+            status: 'craftsman_ad_hidden',
             title: 'طلب منتهي ومؤرشف',
             desc: 'طلب محذوف ومؤرشف',
             client_name: 'طلب منتهي ومؤرشف',
+            is_customer_own: false,
             message: packTextWithMeta('طلب محذوف ومؤرشف', {
               appId: rawId,
               deleted: true,
@@ -1055,16 +1232,25 @@ export async function deleteArtisanFromSupabase(craftsmanOrId) {
       /^\d+$/.test(rawId);
 
     if (rawId && isUuidOrInt) {
-      const { error: delByIdErr } = await supabase.from('artisans').delete().eq('id', rawId);
-      if (!delByIdErr) deletedOk = true;
+      const { data: delByIdRows, error: delByIdErr } = await supabase
+        .from('artisans')
+        .delete()
+        .eq('id', rawId)
+        .select('id');
+      if (!delByIdErr && Array.isArray(delByIdRows) && delByIdRows.length > 0) {
+        deletedOk = true;
+      }
     }
 
     if (phoneVariants.length > 0) {
-      const { error: delByPhoneErr } = await supabase
+      const { data: delByPhoneRows, error: delByPhoneErr } = await supabase
         .from('artisans')
         .delete()
-        .in('phone', phoneVariants);
-      if (!delByPhoneErr) deletedOk = true;
+        .in('phone', phoneVariants)
+        .select('id');
+      if (!delByPhoneErr && Array.isArray(delByPhoneRows) && delByPhoneRows.length > 0) {
+        deletedOk = true;
+      }
     }
 
     const ptIds = Array.from(
@@ -1129,8 +1315,10 @@ export async function fetchArtisansFromSupabase(maxPages = 1) {
             .neq('phone', '0551234567')
             .range(0, 999);
           if (fallback.error || !Array.isArray(fallback.data)) return null;
-          return deduplicateCraftsmenByPhone(
-            fallback.data.map(mapArtisanRowToCraftsmanUser).filter(Boolean)
+          return sortCraftsmenNewestFirst(
+            deduplicateCraftsmenByPhone(
+              fallback.data.map(mapArtisanRowToCraftsmanUser).filter(Boolean)
+            )
           );
         }
         break;
@@ -1139,8 +1327,10 @@ export async function fetchArtisansFromSupabase(maxPages = 1) {
       allRows.push(...data);
       if (data.length < pageSize) break;
     }
-    return deduplicateCraftsmenByPhone(
-      allRows.map(mapArtisanRowToCraftsmanUser).filter(Boolean)
+    return sortCraftsmenNewestFirst(
+      deduplicateCraftsmenByPhone(
+        allRows.map(mapArtisanRowToCraftsmanUser).filter(Boolean)
+      )
     );
   } catch {
     return null;
@@ -1512,6 +1702,18 @@ function ensureSharedSupabaseRealtimeChannel() {
           emitGuardianSyncToReact({ type: 'points_updated', id: idKey, points: pts });
         }
       })
+      .on('broadcast', { event: 'rating_updated' }, ({ payload }) => {
+        if (payload && payload.id) {
+          realtimeSubscribers.forEach((cb) => cb?.onSingleRatingChange?.(payload));
+          emitGuardianSyncToReact({ type: 'rating_updated', rating: payload });
+        }
+      })
+      .on('broadcast', { event: 'recharge_updated' }, ({ payload }) => {
+        if (payload && payload.id) {
+          realtimeSubscribers.forEach((cb) => cb?.onSingleRechargeChange?.(payload));
+          emitGuardianSyncToReact({ type: 'recharge_updated', recharge: payload });
+        }
+      })
       .subscribe((status) => {
         if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
           if (activeBroadcastChannel === channel) {
@@ -1622,7 +1824,7 @@ export function startSync() {
   const runBidirectionalGuardianCycle = async (forceNow = false) => {
     const now = Date.now();
     if (isGuardianCycleRunning) return;
-    if (!forceNow && now - lastGuardianCycleCompletedAt < 2200) return;
+    if (!forceNow && now - lastGuardianCycleCompletedAt < 10000) return;
 
     isGuardianCycleRunning = true;
     try {
@@ -1643,10 +1845,11 @@ export function startSync() {
         await savePointsToSupabase(ptId, ptsVal);
       }
 
-      // 2. Inbound (إياب): Pull latest demandes, artisans, and points from Supabase and push immediately to React
-      const [demandes, artisans] = await Promise.all([
+      // 2. Inbound (إياب): Pull latest demandes, artisans, points, ratings, and recharges from Supabase
+      const [demandes, artisans, extraMeta] = await Promise.all([
         fetchDemandesFromSupabase(),
-        fetchArtisansFromSupabase()
+        fetchArtisansFromSupabase(),
+        fetchRatingsAndRechargesFromSupabase()
       ]);
 
       // If demandes table exists in Supabase and is currently empty (0 rows), seed INITIAL_REQUESTS into Supabase by id
@@ -1665,12 +1868,16 @@ export function startSync() {
 
       if (
         (Array.isArray(demandes) && demandes.length > 0) ||
-        (Array.isArray(artisans) && artisans.length > 0)
+        (Array.isArray(artisans) && artisans.length > 0) ||
+        (extraMeta?.ratings?.length > 0) ||
+        (extraMeta?.recharges?.length > 0)
       ) {
         emitGuardianSyncToReact({
           type: 'guardian_cycle',
           demandes: sortRequestsNewestFirst(demandes || []),
-          artisans: artisans || []
+          artisans: artisans || [],
+          ratings: extraMeta?.ratings || [],
+          recharges: extraMeta?.recharges || []
         });
       }
 
@@ -1698,14 +1905,14 @@ export function startSync() {
 
   // Run 24/24 non-stop via un-throttled Web Worker + fallback setInterval + focus/visibility/online
   if (typeof window !== 'undefined') {
-    setInterval(() => runBidirectionalGuardianCycle(false), 4000);
+    setInterval(() => runBidirectionalGuardianCycle(false), 25000);
 
     try {
       if (typeof Worker !== 'undefined' && typeof Blob !== 'undefined' && typeof URL !== 'undefined') {
         const workerCode = `
           setInterval(function() {
             postMessage('kdz_bot_tick');
-          }, 4000);
+          }, 25000);
         `;
         const blob = new Blob([workerCode], { type: 'application/javascript' });
         const worker = new Worker(URL.createObjectURL(blob));

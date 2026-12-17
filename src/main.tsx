@@ -1,19 +1,21 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App.tsx';
-import { startSync } from './supabase.js';
 import './index.css';
-
-startSync();
+import { LanguageProvider } from './utils/i18n';
 
 if (typeof window !== 'undefined') {
   try {
+    const host = String(window.location.hostname || '');
+    const isPreviewHost =
+      host.includes('.run.app') || host === 'localhost' || host === '127.0.0.1';
+
     if ('caches' in window) {
       caches
         .keys()
         .then((keys) => {
           for (const k of keys) {
-            if (!k.includes('khadam-dz-pwa-v13')) {
+            if (isPreviewHost || !k.includes('khadam-dz-pwa-v13')) {
               caches.delete(k).catch(() => {});
             }
           }
@@ -21,32 +23,43 @@ if (typeof window !== 'undefined') {
         .catch(() => {});
     }
     if ('serviceWorker' in navigator) {
-      const rootScope = `${window.location.origin}/`;
-      const registerAppSw = async () => {
-        try {
-          const regs = await navigator.serviceWorker.getRegistrations();
-          for (const reg of regs) {
-            // Only remove legacy non-root scope registrations (e.g. /khadam-dz/ or /assets/)
-            if (reg.scope !== rootScope) {
-              await reg.unregister().catch(() => {});
+      if (isPreviewHost) {
+        navigator.serviceWorker
+          .getRegistrations()
+          .then((regs) => {
+            for (const reg of regs) {
+              reg.unregister().catch(() => {});
             }
-          }
-          const registration = await navigator.serviceWorker.register('/sw.js?v=20261207', {
-            scope: '/',
-            updateViaCache: 'none',
-          });
-          registration.update().catch(() => {});
-        } catch {
-          // ignore SW registration errors in restricted webviews
-        }
-      };
-
-      if (document.readyState === 'complete') {
-        void registerAppSw();
+          })
+          .catch(() => {});
       } else {
-        window.addEventListener('load', () => {
+        const rootScope = `${window.location.origin}/`;
+        const registerAppSw = async () => {
+          try {
+            const regs = await navigator.serviceWorker.getRegistrations();
+            for (const reg of regs) {
+              // Only remove legacy non-root scope registrations (e.g. /khadam-dz/ or /assets/)
+              if (reg.scope !== rootScope) {
+                await reg.unregister().catch(() => {});
+              }
+            }
+            const registration = await navigator.serviceWorker.register('/sw.js?v=20261207', {
+              scope: '/',
+              updateViaCache: 'none',
+            });
+            registration.update().catch(() => {});
+          } catch {
+            // ignore SW registration errors in restricted webviews
+          }
+        };
+
+        if (document.readyState === 'complete') {
           void registerAppSw();
-        });
+        } else {
+          window.addEventListener('load', () => {
+            void registerAppSw();
+          });
+        }
       }
     }
   } catch {
@@ -99,7 +112,19 @@ const rootEl = document.getElementById('root');
 if (rootEl) {
   createRoot(rootEl).render(
     <RootErrorBoundary>
-      <App />
+      <LanguageProvider>
+        <App />
+      </LanguageProvider>
     </RootErrorBoundary>
   );
 }
+
+setTimeout(() => {
+  import('./supabase.js')
+    .then(({ startSync }) => {
+      startSync();
+    })
+    .catch(() => {
+      // never block React mount if background sync init hits a WebView quirk
+    });
+}, 1500);

@@ -1,5 +1,6 @@
 import React, { useRef } from 'react';
-import { Moon, Sun, Coins, Bell } from 'lucide-react';
+import { Moon, Sun, Coins, Bell, Smartphone, Languages } from 'lucide-react';
+import { useLanguage } from '../utils/i18n';
 
 interface NavbarProps {
   userMode: 'craftsman' | 'customer';
@@ -27,8 +28,10 @@ export const Navbar: React.FC<NavbarProps> = ({
   onOpenAdminLogin,
   onNavigatePoints,
   unreadCount = 0,
-  onOpenNotifications
+  onOpenNotifications,
+  onOpenPlayStore
 }) => {
+  const { isFr, toggleLang, tr } = useLanguage();
   const displayPoints = isRegisteredCraftsman ? points : 0;
   const isLowPoints = isRegisteredCraftsman && displayPoints < 25;
   const tapCountRef = useRef<number>(0);
@@ -91,10 +94,10 @@ export const Navbar: React.FC<NavbarProps> = ({
           <div className="min-w-0">
             <div className="flex items-center gap-1 leading-none">
               <span className={`font-black text-[15px] tracking-tight truncate ${isDark ? 'text-white' : 'text-black'}`}>
-                خدّام
+                {tr('خدّام', 'Khadam')}
               </span>
               <span className="text-[10px] font-black px-1 py-0.5 rounded-md bg-emerald-600 text-white shadow-xs shrink-0">
-                ديزاد
+                {tr('ديزاد', 'DZ')}
               </span>
             </div>
             <span
@@ -102,7 +105,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 isDark ? 'text-gray-300' : 'text-gray-800'
               }`}
             >
-              <span>58 ولاية 🇩🇿</span>
+              <span>{tr('58 ولاية 🇩🇿', '58 Wilayas 🇩🇿')}</span>
             </span>
           </div>
         </div>
@@ -129,8 +132,11 @@ export const Navbar: React.FC<NavbarProps> = ({
             }`}
             title={
               isRegisteredCraftsman
-                ? `رصيد النقاط (${displayPoints} نقطة)`
-                : 'غير مسجل (0 نقطة) — اضغط للتسجيل كحرفي والحصول على 50 نقطة'
+                ? tr(`رصيد النقاط (${displayPoints} نقطة)`, `Solde (${displayPoints} pts)`)
+                : tr(
+                    'غير مسجل (0 نقطة) — اضغط للتسجيل كحرفي والحصول على 50 نقطة',
+                    'Non inscrit (0 pt) — Appuyez pour vous inscrire (+50 pts)'
+                  )
             }
           >
             <Coins
@@ -153,7 +159,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             >
               {displayPoints}
             </span>
-            <span className="text-[8px] font-bold">ن</span>
+            <span className="text-[8px] font-bold">{tr('ن', 'pts')}</span>
 
             {isLowPoints && (
               <span className="absolute -top-1 -left-1 w-3 h-3 rounded-full bg-red-600 text-white text-[8px] font-black flex items-center justify-center border border-white dark:border-black">
@@ -176,7 +182,10 @@ export const Navbar: React.FC<NavbarProps> = ({
                   ? 'bg-gray-800 border-gray-700 text-gray-300 hover:text-white'
                   : 'bg-gray-100 border-gray-300 text-black hover:bg-gray-200'
               }`}
-              title={`التنبيهات والإشعارات (${unreadCount} غير مقروء)`}
+              title={tr(
+                `التنبيهات والإشعارات (${unreadCount} غير مقروء)`,
+                `Notifications (${unreadCount} non lues)`
+              )}
             >
               <Bell className="w-3.5 h-3.5" />
               {unreadCount > 0 && (
@@ -184,6 +193,42 @@ export const Navbar: React.FC<NavbarProps> = ({
                   {unreadCount > 9 ? '9+' : unreadCount}
                 </span>
               )}
+            </button>
+          )}
+
+          {/* Language Toggle Button (AR <-> FR) */}
+          <button
+            type="button"
+            onClick={toggleLang}
+            className={`px-1.5 h-7 rounded-xl border flex items-center justify-center gap-1 text-[10px] font-black transition cursor-pointer shrink-0 ${
+              isFr
+                ? isDark
+                  ? 'bg-sky-950/70 border-sky-500/60 text-sky-300 hover:bg-sky-900/70'
+                  : 'bg-sky-50 border-sky-400 text-sky-800 hover:bg-sky-100'
+                : isDark
+                ? 'bg-gray-800 border-gray-700 text-sky-300 hover:bg-gray-700'
+                : 'bg-gray-100 border-gray-300 text-sky-800 hover:bg-gray-200'
+            }`}
+            title={tr('التبديل إلى اللغة الفرنسية', 'Passer en langue arabe')}
+          >
+            <Languages className="w-3 h-3 shrink-0" />
+            <span>{isFr ? 'عربي' : 'FR'}</span>
+          </button>
+
+          {/* Android / Play Store AAB Modal Button */}
+          {onOpenPlayStore && (
+            <button
+              type="button"
+              onClick={onOpenPlayStore}
+              className={`px-2 h-7 rounded-xl border flex items-center justify-center gap-1 text-[10px] font-black transition cursor-pointer shrink-0 ${
+                isDark
+                  ? 'bg-emerald-950/60 border-emerald-500/60 text-emerald-300 hover:bg-emerald-900/60'
+                  : 'bg-emerald-50 border-emerald-400 text-emerald-800 hover:bg-emerald-100'
+              }`}
+              title={tr('تحميل ملف Google Play AAB الممضي (الإصدار 11)', 'Télécharger Google Play AAB signé (v11)')}
+            >
+              <Smartphone className="w-3.5 h-3.5 shrink-0" />
+              <span>AAB 11</span>
             </button>
           )}
 
@@ -196,7 +241,11 @@ export const Navbar: React.FC<NavbarProps> = ({
                 ? 'bg-gray-800 border-gray-700 text-yellow-400'
                 : 'bg-gray-100 border-gray-300 text-black hover:bg-gray-200'
             }`}
-            title={isDark ? 'تفعيل الوضع النهاري' : 'تفعيل الوضع الليلي'}
+            title={
+              isDark
+                ? tr('تفعيل الوضع النهاري', 'Passer au mode clair')
+                : tr('تفعيل الوضع الليلي', 'Passer au mode sombre')
+            }
           >
             {isDark ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5 text-black" />}
           </button>

@@ -60,6 +60,12 @@ export declare function savePointsToSupabase(
 export declare function fetchDemandesFromSupabase(maxPages?: number): Promise<RequestItem[] | null>;
 export declare function saveDemandeToSupabase(req: RequestItem): Promise<RequestItem | null>;
 export declare function deleteDemandeFromSupabase(reqOrId: RequestItem | string): Promise<void>;
+export declare function saveRatingToSupabase(rating: Record<string, any>): Promise<Record<string, any> | null>;
+export declare function saveRechargeToSupabase(rec: Record<string, any>): Promise<Record<string, any> | null>;
+export declare function fetchRatingsAndRechargesFromSupabase(): Promise<{
+  ratings: any[];
+  recharges: any[];
+}>;
 
 export declare function fetchArtisansFromSupabase(maxPages?: number): Promise<CraftsmanWithReveals[] | null>;
 export declare function fetchArtisanByPhoneFromSupabase(rawPhone: string): Promise<CraftsmanWithReveals | null>;
@@ -79,6 +85,8 @@ export declare function subscribeToSupabaseRealtime(callbacks: {
   onArtisansSnapshot?: (artisans: CraftsmanWithReveals[]) => void;
   onSingleDemandeChange?: (demande: RequestItem) => void;
   onSingleArtisanChange?: (artisan: CraftsmanWithReveals) => void;
+  onSingleRatingChange?: (rating: any) => void;
+  onSingleRechargeChange?: (recharge: any) => void;
 }): () => void;
 
 export declare const GUARDIAN_BOT_24_7_DUTY: {

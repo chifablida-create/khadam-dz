@@ -11,10 +11,9 @@ export function triggerBinaryBlobDownload(buffer: ArrayBuffer, fileName: string)
   const blob = new Blob([buffer], { type: 'application/octet-stream' });
   const blobUrl = URL.createObjectURL(blob);
   const a = document.createElement('a');
+  a.style.display = 'none';
   a.href = blobUrl;
   a.download = fileName;
-  a.target = '_blank';
-  a.rel = 'noopener noreferrer';
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
@@ -55,7 +54,19 @@ export async function downloadGenuinePlayStoreAab(
 
   for (const url of candidateUrls) {
     try {
-      onStatusChange?.('جاري تحميل حزمة AAB الممضية بإمضاء ameurali (1.4 MB)...');
+      onStatusChange?.('جاري تحميل حزمة AAB (الإصدار 11) بإمضاء ameurali...');
+      const headResp = await fetch(url, { method: 'HEAD', cache: 'no-store' });
+      if (headResp.ok) {
+        const a = document.createElement('a');
+        a.style.display = 'none';
+        a.href = url;
+        a.download = targetFileName;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        onStatusChange?.(`✅ تم بدء تنزيل ${targetFileName} (الإصدار 11 الممضي)!`);
+        return true;
+      }
       const resp = await fetch(url, { cache: 'no-store' });
       if (resp.ok) {
         const buf = await resp.arrayBuffer();

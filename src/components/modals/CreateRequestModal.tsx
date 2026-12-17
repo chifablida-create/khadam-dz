@@ -4,6 +4,7 @@ import { RequestItem } from '../../types';
 import { CRAFTS_LIST, WILAYAS_DZ, getCraftIcon } from '../../data/constants';
 import { isCraftsmanAdInCustomerFeed } from '../../supabase.js';
 import { uploadKhadamImage } from '../../utils/imageCompressor';
+import { useLanguage, translateCraft, translateWilaya } from '../../utils/i18n';
 
 interface CreateRequestModalProps {
   isOpen: boolean;
@@ -20,6 +21,7 @@ export const CreateRequestModal: React.FC<CreateRequestModalProps> = ({
   onSwitchToCraftsmanRegister,
   isDark
 }) => {
+  const { lang, tr } = useLanguage();
   const [craft, setCraft] = useState<string>('بلومبي');
   const [wilaya, setWilaya] = useState<string>('16 الجزائر');
   const [title, setTitle] = useState<string>('');
@@ -63,16 +65,19 @@ export const CreateRequestModal: React.FC<CreateRequestModalProps> = ({
       cleanDigits = `0${cleanDigits}`;
     }
     if (!title.trim() || !desc.trim() || !normalizedInput) {
-      setErrorMsg('يرجى ملء جميع الحقول المطلوبة ورقم الهاتف.');
+      setErrorMsg(tr('يرجى ملء جميع الحقول المطلوبة ورقم الهاتف.', 'Veuillez remplir tous les champs requis et le numéro.'));
       return;
     }
     if (!/^0[2-7]\d{7,8}$/.test(cleanDigits) && cleanDigits.length < 9) {
-      setErrorMsg('يرجى إدخال رقم هاتف جزائري صحيح (مثال: 0550123456).');
+      setErrorMsg(tr('يرجى إدخال رقم هاتف جزائري صحيح (مثال: 0550123456).', 'Veuillez saisir un numéro algérien valide (ex: 0550123456).'));
       return;
     }
     if (isCraftsmanAdInCustomerFeed({ title: title.trim(), desc: desc.trim() })) {
       setErrorMsg(
-        '⚠️ هذه الصفحة خاصة بطلبات الزبائن فقط! الحرفي لا يجب أن يُنشر هنا ولا يُكشف بالنقاط. إذا كنت حرفياً يرجى التسجيل في قسم (حسابي).'
+        tr(
+          '⚠️ هذه الصفحة خاصة بطلبات الزبائن فقط! الحرفي لا يجب أن يُنشر هنا ولا يُكشف بالنقاط. إذا كنت حرفياً يرجى التسجيل في قسم (حسابي).',
+          '⚠️ Cet espace est réservé aux demandes clients uniquement. Les artisans doivent s’inscrire dans (Compte).'
+        )
       );
       return;
     }
@@ -120,10 +125,10 @@ export const CreateRequestModal: React.FC<CreateRequestModalProps> = ({
             </div>
             <div>
               <h3 className={`font-black text-sm leading-tight ${isDark ? 'text-white' : 'text-black'}`}>
-                إضافة طلب زبون جديد (خاص بالزبائن فقط)
+                {tr('إضافة طلب زبون جديد (خاص بالزبائن فقط)', 'Nouvelle demande client')}
               </h3>
               <p className={`text-[11px] font-bold ${isDark ? 'text-gray-300' : 'text-gray-900'}`}>
-                مجاناً للزبون فقط لطلب حرفي • يمنع نشر إعلانات الحرفيين هنا
+                {tr('مجاناً للزبون فقط لطلب حرفي • يمنع نشر إعلانات الحرفيين هنا', 'Gratuit pour trouver un artisan • Annonces artisans interdites ici')}
               </p>
             </div>
           </div>
@@ -148,7 +153,10 @@ export const CreateRequestModal: React.FC<CreateRequestModalProps> = ({
             }`}
           >
             <div className="text-[11px] font-black leading-relaxed">
-              📌 هذه الاستمارة خاصة بالزبائن فقط لطلب خدمة أو تصليح، ويُمنع تماماً نشر إعلانات الحرفيين هنا.
+              {tr(
+                '📌 هذه الاستمارة خاصة بالزبائن فقط لطلب خدمة أو تصليح، ويُمنع تماماً نشر إعلانات الحرفيين هنا.',
+                '📌 Ce formulaire est réservé aux clients pour demander un service ou dépannage.'
+              )}
             </div>
             {onSwitchToCraftsmanRegister && (
               <button
@@ -156,7 +164,7 @@ export const CreateRequestModal: React.FC<CreateRequestModalProps> = ({
                 onClick={onSwitchToCraftsmanRegister}
                 className="w-full py-2 px-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-black text-[11px] font-black transition cursor-pointer shadow-xs"
               >
-                👷 هل أنت حرفي؟ اضغط هنا للتسجيل كحرفي (+50ن مجاناً)
+                {tr('👷 هل أنت حرفي؟ اضغط هنا للتسجيل كحرفي (+50ن مجاناً)', '👷 Vous êtes artisan ? Inscrivez-vous ici (+50 pts offerts)')}
               </button>
             )}
           </div>
@@ -164,7 +172,7 @@ export const CreateRequestModal: React.FC<CreateRequestModalProps> = ({
           <div className="grid grid-cols-2 gap-2.5">
             <div>
               <label className={`block text-xs font-black mb-1 ${isDark ? 'text-white' : 'text-black'}`}>
-                الحرفة المطلوبة *
+                {tr('الحرفة المطلوبة *', 'Métier demandé *')}
               </label>
               <select
                 value={craft}
@@ -175,7 +183,7 @@ export const CreateRequestModal: React.FC<CreateRequestModalProps> = ({
               >
                 {CRAFTS_LIST.map((c) => (
                   <option key={c} value={c} className={isDark ? 'bg-gray-800 text-white' : 'bg-white text-black'}>
-                    {getCraftIcon(c)} {c}
+                    {getCraftIcon(c)} {translateCraft(c, lang)}
                   </option>
                 ))}
               </select>
@@ -183,7 +191,7 @@ export const CreateRequestModal: React.FC<CreateRequestModalProps> = ({
 
             <div>
               <label className={`block text-xs font-black mb-1 ${isDark ? 'text-white' : 'text-black'}`}>
-                الولاية *
+                {tr('الولاية *', 'Wilaya *')}
               </label>
               <select
                 value={wilaya}
@@ -194,7 +202,7 @@ export const CreateRequestModal: React.FC<CreateRequestModalProps> = ({
               >
                 {WILAYAS_DZ.map((w) => (
                   <option key={w} value={w} className={isDark ? 'bg-gray-800 text-white' : 'bg-white text-black'}>
-                    {w}
+                    {translateWilaya(w, lang)}
                   </option>
                 ))}
               </select>
@@ -204,14 +212,14 @@ export const CreateRequestModal: React.FC<CreateRequestModalProps> = ({
           {/* Title */}
           <div>
             <label className={`block text-xs font-black mb-1 ${isDark ? 'text-white' : 'text-black'}`}>
-              عنوان الطلب باختصار *
+              {tr('عنوان الطلب باختصار *', 'Titre de la demande *')}
             </label>
             <input
               type="text"
               required
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              placeholder="مثال: تصليح تسريب ماء في المطبخ، صيانة مكيف كوندور..."
+              placeholder={tr('مثال: تصليح تسريب ماء في المطبخ، صيانة مكيف كوندور...', 'Ex: Fuite d’eau cuisine, entretien climatiseur...')}
               className={`w-full h-10 px-3.5 rounded-xl border text-xs font-bold outline-none ${
                 isDark ? 'bg-gray-800 border-gray-700 text-white' : 'bg-white border-gray-300 text-black shadow-xs'
               }`}
@@ -221,14 +229,14 @@ export const CreateRequestModal: React.FC<CreateRequestModalProps> = ({
           {/* Description */}
           <div>
             <label className={`block text-xs font-black mb-1 ${isDark ? 'text-white' : 'text-black'}`}>
-              شرح المشكل أو العمل المطلوب *
+              {tr('شرح المشكل أو العمل المطلوب *', 'Description du besoin *')}
             </label>
             <textarea
               required
               rows={3}
               value={desc}
               onChange={(e) => setDesc(e.target.value)}
-              placeholder="صف المشكل بالتفصيل، العنوان بالتحديد (الحي/البلدية)، والوقت المناسب لك..."
+              placeholder={tr('صف المشكل بالتفصيل، العنوان بالتحديد (الحي/البلدية)، والوقت المناسب لك...', 'Décrivez le problème, le quartier/commune et vos disponibilités...')}
               className={`w-full p-3 rounded-xl border text-xs font-bold outline-none ${
                 isDark ? 'bg-gray-800 border-gray-700 text-white' : 'bg-white border-gray-300 text-black shadow-xs'
               }`}
@@ -238,20 +246,20 @@ export const CreateRequestModal: React.FC<CreateRequestModalProps> = ({
           {/* Phone */}
           <div>
             <label className={`block text-xs font-black mb-1 ${isDark ? 'text-white' : 'text-black'}`}>
-              رقم الهاتف للتواصل *
+              {tr('رقم الهاتف للتواصل *', 'Numéro de téléphone *')}
             </label>
             <input
               type="tel"
               required
               value={phone}
               onChange={(e) => setPhone(e.target.value)}
-              placeholder="0550 12 34 56 أو 0661..."
+              placeholder="0550 12 34 56 / 0661..."
               className={`w-full h-10 px-3.5 rounded-xl border text-xs font-mono font-black outline-none dir-ltr ${
                 isDark ? 'bg-gray-800 border-gray-700 text-white' : 'bg-white border-gray-300 text-black shadow-xs'
               }`}
             />
             <span className={`text-[10px] font-bold mt-1 block ${isDark ? 'text-gray-300' : 'text-gray-800'}`}>
-              سيظهر رقمك فقط للحرفيين المعتمدين الراغبين في أداء الخدمة.
+              {tr('سيظهر رقمك فقط للحرفيين المعتمدين الراغبين في أداء الخدمة.', 'Votre numéro sera visible uniquement par les artisans vérifiés.')}
             </span>
           </div>
 
@@ -264,7 +272,7 @@ export const CreateRequestModal: React.FC<CreateRequestModalProps> = ({
             <div className="flex items-center justify-between gap-2">
               <label className={`text-xs font-black flex items-center gap-1.5 ${isDark ? 'text-white' : 'text-black'}`}>
                 <Camera className="w-4 h-4 text-sky-500" />
-                <span>صورة توضيحية للمشكل ليراها الحرفي (اختياري)</span>
+                <span>{tr('صورة توضيحية للمشكل ليراها الحرفي (اختياري)', 'Photo du problème (optionnel)')}</span>
               </label>
               {photoUrl && (
                 <button
@@ -276,7 +284,7 @@ export const CreateRequestModal: React.FC<CreateRequestModalProps> = ({
                   className="text-[11px] font-black text-rose-600 dark:text-rose-400 inline-flex items-center gap-1 cursor-pointer"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
-                  <span>إزالة</span>
+                  <span>{tr('إزالة', 'Supprimer')}</span>
                 </button>
               )}
             </div>
@@ -294,7 +302,7 @@ export const CreateRequestModal: React.FC<CreateRequestModalProps> = ({
                 <div className="relative rounded-xl overflow-hidden border border-slate-300 dark:border-gray-700 bg-black/5">
                   <img
                     src={photoUrl}
-                    alt="صورة المشكل المرفقة"
+                    alt="Photo"
                     className="w-full max-h-48 object-cover"
                   />
                 </div>
@@ -308,7 +316,7 @@ export const CreateRequestModal: React.FC<CreateRequestModalProps> = ({
                       : 'bg-white border-slate-300 text-sky-700 hover:bg-slate-100'
                   }`}
                 >
-                  تغيير الصورة المختارة
+                  {tr('تغيير الصورة المختارة', 'Changer la photo')}
                 </button>
               </div>
             ) : (
@@ -325,8 +333,8 @@ export const CreateRequestModal: React.FC<CreateRequestModalProps> = ({
                 <ImageIcon className="w-4 h-4 text-sky-500" />
                 <span>
                   {isUploadingPhoto
-                    ? 'جارٍ ضغط وتجهيز الصورة...'
-                    : 'إرفاق صورة للمشكل أو المكان (اختياري)'}
+                    ? tr('جارٍ ضغط وتجهيز الصورة...', 'Traitement de la photo...')
+                    : tr('إرفاق صورة للمشكل أو المكان (اختياري)', 'Ajouter une photo (optionnel)')}
                 </span>
               </button>
             )}
@@ -346,9 +354,9 @@ export const CreateRequestModal: React.FC<CreateRequestModalProps> = ({
             <div className="flex items-center gap-2">
               <Flame className={`w-4 h-4 ${priority ? 'fill-black text-black' : 'text-amber-500'}`} />
               <div>
-                <div className="font-black text-xs">طلب عاجل ومستعجل 🔥</div>
+                <div className="font-black text-xs">{tr('طلب عاجل ومستعجل 🔥', 'Demande urgente 🔥')}</div>
                 <div className={`text-[10px] font-bold ${priority ? 'text-black' : isDark ? 'text-gray-300' : 'text-gray-800'}`}>
-                  تمييز الطلب بلون برتقالي لجذب الحرفيين في أسرع وقت
+                  {tr('تمييز الطلب بلون برتقالي لجذب الحرفيين في أسرع وقت', 'Mettre en avant votre demande')}
                 </div>
               </div>
             </div>
@@ -371,7 +379,7 @@ export const CreateRequestModal: React.FC<CreateRequestModalProps> = ({
               type="submit"
               className="w-full h-11 rounded-xl bg-gradient-to-r from-emerald-600 to-green-600 text-white font-black text-xs shadow-md hover:from-emerald-700 hover:to-green-700 transition cursor-pointer"
             >
-              نشر الطلب الآن مجاناً ✓
+              {tr('نشر الطلب الآن مجاناً ✓', 'Publier gratuitement ✓')}
             </button>
           </div>
         </form>

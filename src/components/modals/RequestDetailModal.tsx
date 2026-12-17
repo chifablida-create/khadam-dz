@@ -1,9 +1,10 @@
 import React from 'react';
 import { X, MapPin, Clock, Flame, Phone, MessageSquare, Unlock, Check, Sparkles, Calendar, BellRing, Download, Star, CheckCircle2, Award, Send, ShieldAlert, Camera, ZoomIn, Lock } from 'lucide-react';
 import { DialogueChannel, RequestItem, RatingItem } from '../../types';
-import { getCraftIcon, formatRelativeTime } from '../../data/constants';
+import { getCraftIcon } from '../../data/constants';
 import { getMessageChannel, parseDialogueMessages } from '../../utils/dialogueHelper';
 import { resolveSafeImageSrc } from '../../utils/imageCompressor';
+import { useLanguage, translateCraft, translateWilaya, formatRelativeTimeLang } from '../../utils/i18n';
 import {
   timestampToDatetimeLocalValue,
   resolveAgreementScheduledTimestamp,
@@ -63,6 +64,7 @@ export const RequestDetailModal: React.FC<RequestDetailModalProps> = ({
   onOpenCraftsmanProfileByName,
   isDark
 }) => {
+  const { lang, tr } = useLanguage();
   const [copied, setCopied] = React.useState(false);
   const [agreementTimeInput, setAgreementTimeInput] = React.useState('');
   const [scheduledDatetimeInput, setScheduledDatetimeInput] = React.useState('');
@@ -148,11 +150,11 @@ export const RequestDetailModal: React.FC<RequestDetailModalProps> = ({
             <span className="text-2xl">{icon}</span>
             <div>
               <span className={`text-xs font-black ${isDark ? 'text-emerald-400' : 'text-emerald-800'}`}>
-                طلب {request.craft}
+                {tr('طلب', 'Demande')} {translateCraft(request.craft, lang)}
               </span>
               <div className={`text-[11px] font-bold flex items-center gap-1 ${isDark ? 'text-gray-300' : 'text-gray-900'}`}>
                 <MapPin className="w-3 h-3 text-red-600" />
-                <span>{request.wilaya}</span>
+                <span>{translateWilaya(request.wilaya, lang)}</span>
               </div>
             </div>
           </div>
@@ -175,13 +177,13 @@ export const RequestDetailModal: React.FC<RequestDetailModalProps> = ({
               isDark ? 'text-gray-300' : 'text-gray-900'
             }`}>
               <Clock className="w-3.5 h-3.5" />
-              <span>نشر {formatRelativeTime(request.createdAt)}</span>
+              <span>{tr('نشر', 'Publié')} {formatRelativeTimeLang(request.createdAt, lang)}</span>
             </span>
 
             {request.priority && (
               <span className="inline-flex items-center gap-1 text-[11px] font-black px-2 py-0.5 rounded-full bg-amber-500 text-black shadow-xs">
                 <Flame className="w-3.5 h-3.5 fill-black text-black" />
-                <span>طلب عاجل مستعجل</span>
+                <span>{tr('طلب عاجل مستعجل', 'Demande urgente')}</span>
               </span>
             )}
           </div>
@@ -325,7 +327,7 @@ export const RequestDetailModal: React.FC<RequestDetailModalProps> = ({
             <div className={`font-black text-[11px] ${
               isDark ? 'text-emerald-400' : 'text-emerald-800'
             }`}>
-              تفاصيل العمل المطلوب من الزبون:
+              {tr('تفاصيل العمل المطلوب من الزبون:', 'Détails de la demande du client :')}
             </div>
             <p className="whitespace-pre-wrap">{request.desc}</p>
           </div>
@@ -764,7 +766,7 @@ export const RequestDetailModal: React.FC<RequestDetailModalProps> = ({
           }`}>
             <div className="flex items-center justify-between gap-2 flex-wrap">
               <div className={`text-xs font-black ${isDark ? 'text-gray-300' : 'text-gray-900'}`}>
-                بيانات التواصل مع الزبون:
+                {tr('بيانات التواصل مع الزبون:', 'Coordonnées du client :')}
               </div>
               {activeCraftsmanLabel && (
                 <span
@@ -774,7 +776,7 @@ export const RequestDetailModal: React.FC<RequestDetailModalProps> = ({
                       : 'bg-white border-gray-300 text-emerald-900'
                   }`}
                 >
-                  (25ن) • 👷 {activeCraftsmanLabel}
+                  ({tr('25ن', '25 pts')}) • 👷 {activeCraftsmanLabel}
                 </span>
               )}
             </div>
@@ -799,7 +801,7 @@ export const RequestDetailModal: React.FC<RequestDetailModalProps> = ({
                       isDark ? 'bg-gray-800 text-white border-gray-700' : 'bg-gray-100 text-black border-gray-300'
                     }`}
                   >
-                    {copied ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : 'نسخ'}
+                    {copied ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : tr('نسخ', 'Copier')}
                   </button>
                 </div>
 
@@ -809,7 +811,7 @@ export const RequestDetailModal: React.FC<RequestDetailModalProps> = ({
                     className="h-11 rounded-xl bg-emerald-600 text-white font-black text-xs flex items-center justify-center gap-2 hover:bg-emerald-700 shadow-xs transition"
                   >
                     <Phone className="w-4 h-4" />
-                    <span>اتصال هاتفي مباشر</span>
+                    <span>{tr('اتصال هاتفي مباشر', 'Appeler')}</span>
                   </a>
 
                   <a
@@ -819,7 +821,7 @@ export const RequestDetailModal: React.FC<RequestDetailModalProps> = ({
                     className="h-11 rounded-xl bg-[#25D366] text-white font-black text-xs flex items-center justify-center gap-2 hover:bg-[#20ba59] shadow-xs transition"
                   >
                     <MessageSquare className="w-4 h-4" />
-                    <span>مراسلة عبر واتساب</span>
+                    <span>{tr('مراسلة عبر واتساب', 'WhatsApp')}</span>
                   </a>
                 </div>
               </div>
@@ -835,8 +837,8 @@ export const RequestDetailModal: React.FC<RequestDetailModalProps> = ({
                     isDark ? 'text-gray-300' : 'text-gray-900'
                   }`}>
                     {!isRegisteredCraftsman
-                      ? '🔒 الرقم محمي! يجب التسجيل كحرفي أولاً في قسم (حسابي) للحصول على 50 نقطة وكشف أرقام الزبائن.'
-                      : '🔒 الرقم محمي! يتطلب كشف رقم الزبون خصم 25 نقطة من رصيدك.'}
+                      ? tr('🔒 الرقم محمي! يجب التسجيل كحرفي أولاً في قسم (حسابي) للحصول على 50 نقطة وكشف أرقام الزبائن.', '🔒 Numéro masqué ! Inscrivez-vous d’abord comme artisan dans (Compte) pour recevoir 50 pts.')
+                      : tr('🔒 الرقم محمي! يتطلب كشف رقم الزبون خصم 25 نقطة من رصيدك.', '🔒 Numéro masqué ! Débloquer le numéro coûte 25 points de votre solde.')}
                   </p>
                 </div>
 
@@ -854,7 +856,7 @@ export const RequestDetailModal: React.FC<RequestDetailModalProps> = ({
                   }`}
                 >
                   <Unlock className="w-4 h-4 text-[#D6FF4D]" />
-                  <span>كشف الهاتف (25ن)</span>
+                  <span>{tr('كشف الهاتف (25ن)', 'Voir le numéro (25 pts)')}</span>
                   {activeCraftsmanLabel && (
                     <span className="text-[11px] text-amber-300 font-extrabold">
                       • {activeCraftsmanLabel}

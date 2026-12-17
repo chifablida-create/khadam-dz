@@ -1,5 +1,6 @@
 import React from 'react';
 import { Home, ClipboardList, Coins, User } from 'lucide-react';
+import { useLanguage } from '../utils/i18n';
 
 interface BottomNavProps {
   currentTab: 'home' | 'orders' | 'points' | 'account';
@@ -18,13 +19,14 @@ export const BottomNav: React.FC<BottomNavProps> = ({
   points,
   isRegisteredCraftsman = false
 }) => {
+  const { tr } = useLanguage();
   const tabs = [
-    { id: 'home', label: 'الرئيسية', icon: Home },
-    { id: 'orders', label: 'الطلبات', icon: ClipboardList, badge: ordersBadgeCount },
-    { id: 'points', label: 'النقاط', icon: Coins, pillText: `${points}ن` },
+    { id: 'home', label: tr('الرئيسية', 'Accueil'), icon: Home },
+    { id: 'orders', label: tr('الطلبات', 'Demandes'), icon: ClipboardList, badge: ordersBadgeCount },
+    { id: 'points', label: tr('النقاط', 'Points'), icon: Coins, pillText: `${points}${tr('ن', 'p')}` },
     {
       id: 'account',
-      label: isRegisteredCraftsman ? 'حسابي' : 'التسجيل',
+      label: isRegisteredCraftsman ? tr('حسابي', 'Compte') : tr('التسجيل', 'Inscrire'),
       icon: User,
       dot: !isRegisteredCraftsman
     }

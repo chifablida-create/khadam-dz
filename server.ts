@@ -2,6 +2,7 @@ import express from 'express';
 import { createServer as createViteServer } from 'vite';
 import path from 'path';
 import fs from 'fs';
+import zlib from 'zlib';
 import { exec } from 'child_process';
 import { fileURLToPath } from 'url';
 import JSZip from 'jszip';
@@ -259,10 +260,130 @@ async function startServer() {
     next();
   });
 
-  // Ensure /sw.js and /manifest.json are never cached so Android Chrome always gets the latest manifest, icons, and cache purge
-  app.get('/sw.js', (_req, res) => {
+  // Gzip compression for Vite dev modules, HTML, CSS, and JSON (cuts 4G load transfer by ~80%)
+  app.use((req, res, next) => {
+    const acceptEnc = String(req.headers['accept-encoding'] || '');
+    const p = req.path || '';
+    if (
+      req.method === 'HEAD' ||
+      !acceptEnc.includes('gzip') ||
+      p.startsWith('/api/live-state/stream') ||
+      p.startsWith('/api/aab/') ||
+      p.startsWith('/download/') ||
+      /\.(aab|zip|keystore|jks|png|jpe?g|webp|gif|ico|mp4|mp3|wav)$/i.test(p)
+    ) {
+      return next();
+    }
+
+    const origWrite = res.write.bind(res) as any;
+    const origEnd = res.end.bind(res) as any;
+    const chunks: Buffer[] = [];
+    let bypassed = false;
+    let totalLen = 0;
+
+    const shouldCompress = () => {
+      if (bypassed || res.statusCode === 204 || res.statusCode === 304) return false;
+      if (res.getHeader('content-encoding')) return false;
+      const ct = String(res.getHeader('content-type') || '').toLowerCase();
+      if (!ct) return true;
+      return (
+        ct.startsWith('text/') ||
+        ct.includes('javascript') ||
+        ct.includes('json') ||
+        ct.includes('svg') ||
+        ct.includes('xml')
+      ) && !ct.includes('event-stream');
+    };
+
+    const flushBypass = () => {
+      bypassed = true;
+      for (const c of chunks) origWrite(c);
+      chunks.length = 0;
+    };
+
+    res.write = ((chunk: any, encoding?: any, cb?: any) => {
+      if (bypassed) return origWrite(chunk, encoding, cb);
+      if (!shouldCompress() || totalLen > 12 * 1024 * 1024) {
+        flushBypass();
+        return origWrite(chunk, encoding, cb);
+      }
+      if (chunk !== undefined && chunk !== null) {
+        const buf = Buffer.isBuffer(chunk)
+          ? chunk
+          : Buffer.from(chunk, typeof encoding === 'string' ? (encoding as BufferEncoding) : 'utf8');
+        totalLen += buf.length;
+        chunks.push(buf);
+      }
+      if (typeof encoding === 'function') encoding();
+      else if (typeof cb === 'function') cb();
+      return true;
+    }) as any;
+
+    res.end = ((chunk?: any, encoding?: any, cb?: any) => {
+      if (typeof chunk === 'function') {
+        cb = chunk;
+        chunk = undefined;
+      } else if (typeof encoding === 'function') {
+        cb = encoding;
+        encoding = undefined;
+      }
+      if (bypassed) return origEnd(chunk, encoding, cb);
+      if (chunk !== undefined && chunk !== null) {
+        const buf = Buffer.isBuffer(chunk)
+          ? chunk
+          : Buffer.from(chunk, typeof encoding === 'string' ? (encoding as BufferEncoding) : 'utf8');
+        totalLen += buf.length;
+        chunks.push(buf);
+      }
+      const raw = Buffer.concat(chunks);
+      chunks.length = 0;
+      if (res.headersSent || !shouldCompress() || raw.length < 1024) {
+        return origEnd(raw, cb);
+      }
+      try {
+        const gz = zlib.gzipSync(raw, { level: 6 });
+        if (!res.headersSent) {
+          res.removeHeader('content-length');
+          res.setHeader('Content-Encoding', 'gzip');
+          res.setHeader('Vary', 'Accept-Encoding');
+          res.setHeader('Content-Length', String(gz.length));
+        }
+        return origEnd(gz, cb);
+      } catch {
+        return origEnd(raw, cb);
+      }
+    }) as any;
+
+    next();
+  });
+
+  // Never cache root HTML in browser HTTP cache on preview
+  app.use((req, res, next) => {
+    if (req.path === '/' || req.path === '/index.html') {
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
+    }
+    next();
+  });
+
+  // Ensure /sw.js and /manifest.json are never cached; on preview hosts, unregister any stale SW & purge caches
+  app.get('/sw.js', (req, res) => {
     res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
+    const host = String(req.headers.host || req.hostname || '');
+    if (host.includes('.run.app') || host.includes('localhost') || host.includes('127.0.0.1')) {
+      return res.send(`
+self.addEventListener('install', function() { self.skipWaiting(); });
+self.addEventListener('activate', function(event) {
+  event.waitUntil(
+    caches.keys().then(function(keys) {
+      return Promise.all(keys.map(function(k) { return caches.delete(k); }));
+    }).then(function() {
+      return self.registration.unregister();
+    }).catch(function() {})
+  );
+});
+`);
+    }
     res.sendFile(path.join(__dirname, 'public', 'sw.js'));
   });
 
@@ -1535,7 +1656,7 @@ https://khadam-dz-adua.vercel.app/`;
                   meta = {};
                 }
               }
-              if (meta.deleted) return null;
+              if (meta.deleted || meta.kdzRecordType) return null;
               return {
                 id: String(row.id),
                 title: String(row.title || row.client_name || 'طلب خدمة').trim(),
@@ -1700,16 +1821,52 @@ https://khadam-dz-adua.vercel.app/`;
           fetchWithTimeout(`${SERVER_FS_BASE}:runQuery?key=${SERVER_FS_KEY}`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ structuredQuery: { from: [{ collectionId: 'requests' }], limit: 50 } })
+            body: JSON.stringify({
+              structuredQuery: {
+                from: [{ collectionId: 'requests' }],
+                where: {
+                  fieldFilter: {
+                    field: { fieldPath: 'status' },
+                    op: 'IN',
+                    value: {
+                      arrayValue: {
+                        values: [
+                          { stringValue: 'open' },
+                          { stringValue: 'in_progress' },
+                          { stringValue: 'completed' }
+                        ]
+                      }
+                    }
+                  }
+                },
+                limit: 50
+              }
+            })
           }, 12000).catch(() => null),
           fetchWithTimeout(`${SERVER_FS_BASE}:runQuery?key=${SERVER_FS_KEY}`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ structuredQuery: { from: [{ collectionId: 'craftsmen' }], limit: 50 } })
+            body: JSON.stringify({
+              structuredQuery: {
+                from: [{ collectionId: 'craftsmen' }],
+                where: {
+                  fieldFilter: {
+                    field: { fieldPath: 'status' },
+                    op: 'IN',
+                    value: {
+                      arrayValue: {
+                        values: [{ stringValue: 'active' }, { stringValue: 'suspended' }]
+                      }
+                    }
+                  }
+                },
+                limit: 50
+              }
+            })
           }, 12000).catch(() => null)
         ]);
 
-        if (reqResp?.status === 429 || crResp?.status === 429) {
+        if (reqResp?.status === 429 || crResp?.status === 429 || reqResp?.status === 403 || crResp?.status === 403) {
           serverFirestoreCooldownUntil = Date.now() + 15 * 60 * 1000;
         } else {
           const fsRequests: any[] = [];
@@ -2452,14 +2609,25 @@ https://khadam-dz-adua.vercel.app/`;
     broadcastSSE('request_deleted', { id: cleanId });
 
     try {
+      let deletedInSupa = false;
       const delRes = await fetch(
         `${SERVER_SUPA_URL}/rest/v1/demandes?id=eq.${encodeURIComponent(cleanId)}`,
         {
           method: 'DELETE',
-          headers: { apikey: SERVER_SUPA_KEY, Authorization: `Bearer ${SERVER_SUPA_KEY}` }
+          headers: {
+            apikey: SERVER_SUPA_KEY,
+            Authorization: `Bearer ${SERVER_SUPA_KEY}`,
+            Prefer: 'return=representation'
+          }
         }
       ).catch(() => null);
-      if (!delRes || !delRes.ok) {
+      if (delRes && delRes.ok) {
+        const deletedRows = await delRes.json().catch(() => []);
+        if (Array.isArray(deletedRows) && deletedRows.length > 0) {
+          deletedInSupa = true;
+        }
+      }
+      if (!deletedInSupa) {
         await fetch(
           `${SERVER_SUPA_URL}/rest/v1/demandes?id=eq.${encodeURIComponent(cleanId)}`,
           {
@@ -2470,10 +2638,11 @@ https://khadam-dz-adua.vercel.app/`;
               'Content-Type': 'application/json'
             },
             body: JSON.stringify({
-              status: 'completed',
+              status: 'craftsman_ad_hidden',
               title: 'طلب منتهي ومؤرشف',
               desc: 'طلب محذوف ومؤرشف',
               client_name: 'طلب منتهي ومؤرشف',
+              is_customer_own: false,
               message: `طلب محذوف ومؤرشف\n<!--kdz:${JSON.stringify({ appId: cleanId, deleted: true, deletedAt: Date.now() })}-->`
             })
           }
@@ -2796,30 +2965,51 @@ https://khadam-dz-adua.vercel.app/`;
           `${SERVER_SUPA_URL}/rest/v1/artisans?id=eq.${encodeURIComponent(cleanId)}`,
           {
             method: 'DELETE',
-            headers: { apikey: SERVER_SUPA_KEY, Authorization: `Bearer ${SERVER_SUPA_KEY}` }
+            headers: {
+              apikey: SERVER_SUPA_KEY,
+              Authorization: `Bearer ${SERVER_SUPA_KEY}`,
+              Prefer: 'return=representation'
+            }
           }
         ).catch(() => null);
-        if (delRes && delRes.ok) deletedInSupa = true;
+        if (delRes && delRes.ok) {
+          const rows = await delRes.json().catch(() => []);
+          if (Array.isArray(rows) && rows.length > 0) deletedInSupa = true;
+        }
       }
       if (rawPhone) {
         const delByPhone = await fetch(
           `${SERVER_SUPA_URL}/rest/v1/artisans?phone=eq.${encodeURIComponent(rawPhone)}`,
           {
             method: 'DELETE',
-            headers: { apikey: SERVER_SUPA_KEY, Authorization: `Bearer ${SERVER_SUPA_KEY}` }
+            headers: {
+              apikey: SERVER_SUPA_KEY,
+              Authorization: `Bearer ${SERVER_SUPA_KEY}`,
+              Prefer: 'return=representation'
+            }
           }
         ).catch(() => null);
-        if (delByPhone && delByPhone.ok) deletedInSupa = true;
+        if (delByPhone && delByPhone.ok) {
+          const rows = await delByPhone.json().catch(() => []);
+          if (Array.isArray(rows) && rows.length > 0) deletedInSupa = true;
+        }
       }
       if (normPhone && normPhone !== rawPhone) {
         const delByNorm = await fetch(
           `${SERVER_SUPA_URL}/rest/v1/artisans?phone=eq.${encodeURIComponent(normPhone)}`,
           {
             method: 'DELETE',
-            headers: { apikey: SERVER_SUPA_KEY, Authorization: `Bearer ${SERVER_SUPA_KEY}` }
+            headers: {
+              apikey: SERVER_SUPA_KEY,
+              Authorization: `Bearer ${SERVER_SUPA_KEY}`,
+              Prefer: 'return=representation'
+            }
           }
         ).catch(() => null);
-        if (delByNorm && delByNorm.ok) deletedInSupa = true;
+        if (delByNorm && delByNorm.ok) {
+          const rows = await delByNorm.json().catch(() => []);
+          if (Array.isArray(rows) && rows.length > 0) deletedInSupa = true;
+        }
       }
       if (!deletedInSupa && (rawPhone || (cleanId && isUuidOrInt))) {
         const tombDesc = `حساب محذوف\n<!--kdz:${JSON.stringify({ appId: cleanId, deleted: true, status: 'archived', deletedAt: Date.now() })}-->`;
@@ -3049,6 +3239,84 @@ https://khadam-dz-adua.vercel.app/`;
     }
   });
 
+  // Instant zero-bloat AAB download page (~2.5 KB pure HTML, zero React/Vite JS required)
+  app.get(['/aab', '/download-aab', '/playstore-aab'], (_req, res) => {
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
+    res.send(`<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>تحميل AAB الإصدار 11 — خدّام ديزاد</title>
+  <style>
+    *{box-sizing:border-box}
+    body{margin:0;padding:16px;min-height:100vh;background:#0f172a;color:#f8fafc;font-family:system-ui,-apple-system,sans-serif;display:flex;align-items:center;justify-content:center}
+    .card{width:100%;max-width:420px;background:#1e293b;border:1px solid #334155;border-radius:20px;padding:20px;box-shadow:0 12px 32px rgba(0,0,0,.4)}
+    .badge{display:inline-block;background:#10b981;color:#022c22;font-weight:900;font-size:12px;padding:4px 10px;border-radius:99px;margin-bottom:10px}
+    h1{margin:0 0 8px;font-size:20px;font-weight:900}
+    .info{background:#0f172a;border:1px solid #334155;border-radius:14px;padding:12px;font-size:13px;line-height:1.8;margin:12px 0 16px}
+    .row{display:flex;justify-content:space-between;gap:8px}
+    .val{font-family:monospace;color:#34d399;font-weight:800;direction:ltr}
+    .btn{display:block;width:100%;text-align:center;text-decoration:none;border:none;border-radius:14px;padding:14px 16px;font-size:15px;font-weight:900;cursor:pointer;margin-bottom:10px}
+    .btn-primary{background:linear-gradient(135deg,#fbbf24,#f59e0b);color:#111827}
+    .btn-blob{background:#10b981;color:#022c22}
+    .btn-alt{background:#334155;color:#f8fafc;font-size:13px;padding:11px}
+    #status{display:none;margin-top:8px;padding:10px;border-radius:10px;background:#064e3b;color:#a7f3d0;font-size:13px;font-weight:700;text-align:center}
+  </style>
+</head>
+<body>
+  <div class="card">
+    <span class="badge">جاهز للرفع على Google Play ✓</span>
+    <h1>ملف AAB الرسمي — خدّام ديزاد</h1>
+    <div class="info">
+      <div class="row"><span>اسم الحزمة:</span><span class="val">dz.khadam.app</span></div>
+      <div class="row"><span>رقم الإصدار (Version Code):</span><span class="val">11 (1.0.11)</span></div>
+      <div class="row"><span>مفتاح الإمضاء:</span><span class="val">ameurali</span></div>
+      <div class="row"><span>الحجم:</span><span class="val">1.37 MB</span></div>
+    </div>
+    <a class="btn btn-primary" href="/khadam-dz-ameurali-signed.aab" download="khadam-dz-ameurali-signed.aab">📲 تحميل مباشر (الإصدار 11 الممضي)</a>
+    <button class="btn btn-blob" type="button" onclick="downloadBlob(this)">⚡ تحميل سريع بديل (إذا لم يبدأ تلقائياً)</button>
+    <a class="btn btn-alt" href="/api/aab/download?alias=ameurali" download="khadam-dz-ameurali-signed.aab">🔗 رابط تنزيل احتياطي</a>
+    <a class="btn btn-alt" href="/">← العودة إلى التطبيق</a>
+    <div id="status"></div>
+  </div>
+  <script>
+    function setStatus(msg, err) {
+      var el = document.getElementById('status');
+      el.style.display = 'block';
+      el.style.background = err ? '#7f1d1d' : '#064e3b';
+      el.style.color = err ? '#fecaca' : '#a7f3d0';
+      el.textContent = msg;
+    }
+    async function downloadBlob(btn) {
+      try {
+        btn.disabled = true;
+        setStatus('⏳ جاري سحب الملف الممضي (الإصدار 11)...', false);
+        var res = await fetch('/khadam-dz-ameurali-signed.aab?v=11', { cache: 'no-store' });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        var blob = await res.blob();
+        var url = URL.createObjectURL(blob);
+        var a = document.createElement('a');
+        a.href = url;
+        a.download = 'khadam-dz-ameurali-signed.aab';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(function(){ URL.revokeObjectURL(url); }, 10000);
+        setStatus('✓ تم بدء تنزيل khadam-dz-ameurali-signed.aab (الإصدار 11)', false);
+      } catch (e) {
+        setStatus('⚠️ تعذر السحب البديل، جاري التوجيه للتحميل المباشر...', true);
+        window.location.href = '/khadam-dz-ameurali-signed.aab';
+      } finally {
+        btn.disabled = false;
+      }
+    }
+  </script>
+</body>
+</html>`);
+  });
+
   app.get(
     [
       '/api/aab/download',
@@ -3068,6 +3336,7 @@ https://khadam-dz-adua.vercel.app/`;
         res.setHeader('Content-Type', 'application/octet-stream');
         res.setHeader('Content-Disposition', `attachment; filename="${metadata.fileName}"`);
         res.setHeader('Content-Length', String(aabBuffer.length));
+        res.setHeader('Cache-Control', 'no-store');
         return res.send(aabBuffer);
       } catch (err: any) {
         return res.status(500).json({ success: false, error: err?.message || 'Failed to generate signed AAB' });

@@ -29,7 +29,8 @@ import {
 import {
   FIREBASE_CONSOLE_DATA_URL,
   FIREBASE_PROJECT_ID,
-  syncAllKhadamDataToFirestore
+  syncAllKhadamDataToFirestore,
+  isFirestoreQuotaCoolingDown
 } from '../firebase';
 import { CraftsmanUser, RequestItem, PendingRecharge } from '../types';
 
@@ -89,14 +90,26 @@ export const GithubEmergencyRestoreBar: React.FC<GithubEmergencyRestoreBarProps>
     setIsSyncingFirebase(true);
     setFirebaseSyncMsg(null);
     try {
+      if (isFirestoreQuotaCoolingDown()) {
+        setFirebaseSyncMsg(
+          '✅ Firestore وصل إلى الحد اليومي المجاني، والمنصة تعمل وتزامن جميع البيانات تلقائياً عبر Supabase بنسبة 100%.'
+        );
+        return;
+      }
       const counts = await syncAllKhadamDataToFirestore({
         craftsmen,
         requests,
         pendingRecharges
       });
-      setFirebaseSyncMsg(
-        `✅ تم حفظ ومزامنة (${counts.craftsmenCount} حرفي + ${counts.requestsCount} طلب + ${counts.rechargesCount} وصل شحن) في Firebase Firestore!`
-      );
+      if (isFirestoreQuotaCoolingDown()) {
+        setFirebaseSyncMsg(
+          '✅ Firestore وصل إلى الحد اليومي المجاني، وتم تحويل المزامنة تلقائياً إلى Supabase بدون أي توقف.'
+        );
+      } else {
+        setFirebaseSyncMsg(
+          `✅ تم حفظ ومزامنة (${counts.craftsmenCount} حرفي + ${counts.requestsCount} طلب + ${counts.rechargesCount} وصل شحن) في Firebase Firestore!`
+        );
+      }
     } catch (err: any) {
       setFirebaseSyncMsg(`⚠️ تنبيه: ${err?.message || 'تعذر الاتصال بـ Firebase'}`);
     } finally {

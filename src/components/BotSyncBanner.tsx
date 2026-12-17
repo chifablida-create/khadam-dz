@@ -1,5 +1,6 @@
 import React from 'react';
 import { CheckCircle2, X } from 'lucide-react';
+import { useLanguage } from '../utils/i18n';
 
 interface BotSyncBannerProps {
   message: string | null;
@@ -12,6 +13,7 @@ export const BotSyncBanner: React.FC<BotSyncBannerProps> = ({
   onDismiss,
   isDark
 }) => {
+  const { tr } = useLanguage();
   if (!message) return null;
 
   return (
@@ -32,7 +34,7 @@ export const BotSyncBanner: React.FC<BotSyncBannerProps> = ({
               {message}
             </div>
             <div className={`text-[10px] font-bold ${isDark ? 'text-gray-300' : 'text-gray-800'}`}>
-              منصة خدّام ديزاد • مزامنة فورية معتمدة
+              {tr('منصة خدّام ديزاد • مزامنة فورية معتمدة', 'Khadam DZ • Synchronisation en direct')}
             </div>
           </div>
         </div>

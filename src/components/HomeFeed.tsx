@@ -39,6 +39,12 @@ import {
   formatExactPostedTime
 } from '../data/constants';
 import {
+  useLanguage,
+  translateCraft,
+  translateWilaya,
+  formatRelativeTimeLang
+} from '../utils/i18n';
+import {
   resolveAgreementScheduledTimestamp,
   formatScheduledAppointmentAr,
   getAppointmentCountdownInfo,
@@ -177,6 +183,7 @@ export const HomeFeed: React.FC<HomeFeedProps> = ({
   userMode,
   isDark
 }) => {
+  const { lang, isFr, tr } = useLanguage();
   const [feedSection, setFeedSection] = useState<'requests' | 'craftsmen'>('requests');
   const [activeTab, setActiveTab] = useState<FeedFilterTab>('all');
   const [showFiltersDrawer, setShowFiltersDrawer] = useState<boolean>(false);
@@ -203,6 +210,11 @@ export const HomeFeed: React.FC<HomeFeedProps> = ({
   );
   const [now, setNow] = useState<number>(() => Date.now());
   const [lightboxItem, setLightboxItem] = useState<{ src: string; caption?: string } | null>(null);
+  const [visibleCraftsmenLimit, setVisibleCraftsmenLimit] = useState<number>(60);
+
+  useEffect(() => {
+    setVisibleCraftsmenLimit(60);
+  }, [selectedCraft, selectedWilaya, searchQuery, feedSection]);
 
   useEffect(() => {
     const interval = setInterval(() => {
@@ -345,9 +357,10 @@ export const HomeFeed: React.FC<HomeFeedProps> = ({
   };
 
   const getWilayaShortName = (wilayaStr: string) => {
-    return String(wilayaStr || '')
+    const localized = translateWilaya(wilayaStr, lang);
+    return String(localized || '')
       .replace(/^\d+\s*/, '')
-      .trim() || wilayaStr;
+      .trim() || localized;
   };
 
   const hasActiveSubFilters =
@@ -359,78 +372,92 @@ export const HomeFeed: React.FC<HomeFeedProps> = ({
         isDark ? 'bg-[#0f121d] text-white' : 'bg-white text-slate-900'
       }`}
     >
-      {/* Top Minimalist Filter Pill Strip (Recommandée | Tout | Avis | Sans offre) */}
+      {/* Top Section Switcher & Minimalist Filter Pill Strip */}
       <div
-        className={`sticky top-0 z-20 px-3 pt-2.5 pb-2 border-b backdrop-blur-md ${
+        className={`sticky top-0 z-20 px-3 pt-2.5 pb-2 border-b backdrop-blur-md space-y-2 ${
           isDark
             ? 'bg-[#0f121d]/95 border-gray-800'
             : 'bg-white/95 border-slate-200'
         }`}
       >
-        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar">
-          {[
-            { id: 'recommended' as FeedFilterTab, label: 'مقترحة' },
-            { id: 'all' as FeedFilterTab, label: 'الكل' },
-            { id: 'reviews' as FeedFilterTab, label: 'تقييمات' },
-            { id: 'no_offer' as FeedFilterTab, label: 'بدون عروض' }
-          ].map((tab) => {
-            const isSelected = feedSection === 'requests' && activeTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => {
-                  setFeedSection('requests');
-                  setActiveTab(tab.id);
-                }}
-                className={`shrink-0 whitespace-nowrap px-4 py-2 rounded-full text-xs font-bold border transition cursor-pointer ${
-                  isSelected
-                    ? isDark
-                      ? 'bg-slate-700 border-slate-500 text-white shadow-2xs'
-                      : 'bg-slate-200/80 border-slate-300 text-slate-900 shadow-2xs'
-                    : isDark
-                    ? 'bg-gray-900 border-gray-700 text-gray-300 hover:bg-gray-800'
-                    : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
-                }`}
-              >
-                {tab.label}
-              </button>
-            );
-          })}
+        <div className="grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            onClick={() => setFeedSection('requests')}
+            className={`h-9 px-3 rounded-xl text-xs font-extrabold border flex items-center justify-center gap-1.5 transition cursor-pointer ${
+              feedSection === 'requests'
+                ? 'bg-sky-600 border-sky-600 text-white shadow-2xs'
+                : isDark
+                ? 'bg-gray-900 border-gray-700 text-gray-300 hover:bg-gray-800'
+                : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
+            }`}
+          >
+            <ClipboardList className="w-3.5 h-3.5 shrink-0" />
+            <span>{tr(`طلبات الزبائن (${filteredRequests.length})`, `Demandes (${filteredRequests.length})`)}</span>
+          </button>
 
-          {craftsmen.length > 0 && (
-            <button
-              type="button"
-              onClick={() =>
-                setFeedSection((prev) => (prev === 'craftsmen' ? 'requests' : 'craftsmen'))
-              }
-              className={`shrink-0 whitespace-nowrap px-3.5 py-2 rounded-full text-xs font-bold border flex items-center gap-1.5 transition cursor-pointer ${
-                feedSection === 'craftsmen'
-                  ? 'bg-emerald-600 border-emerald-600 text-white'
-                  : isDark
-                  ? 'bg-gray-900 border-gray-700 text-gray-300 hover:bg-gray-800'
-                  : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
-              }`}
-            >
-              <Users className="w-3.5 h-3.5" />
-              <span>الحرفيون ({craftsmen.length})</span>
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={() => setFeedSection('craftsmen')}
+            className={`h-9 px-3 rounded-xl text-xs font-extrabold border flex items-center justify-center gap-1.5 transition cursor-pointer ${
+              feedSection === 'craftsmen'
+                ? 'bg-emerald-600 border-emerald-600 text-white shadow-2xs'
+                : isDark
+                ? 'bg-gray-900 border-gray-700 text-gray-200 hover:bg-gray-800'
+                : 'bg-emerald-50/70 border-emerald-200 text-emerald-800 hover:bg-emerald-100/70'
+            }`}
+          >
+            <Users className="w-3.5 h-3.5 shrink-0" />
+            <span>{tr(`الحرفيون المسجلون (${filteredCraftsmen.length})`, `Artisans (${filteredCraftsmen.length})`)}</span>
+          </button>
+        </div>
+
+        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar">
+          {feedSection === 'requests' &&
+            [
+              { id: 'recommended' as FeedFilterTab, label: tr('مقترحة', 'Recommandées') },
+              { id: 'all' as FeedFilterTab, label: tr('الكل', 'Toutes') },
+              { id: 'reviews' as FeedFilterTab, label: tr('تقييمات', 'Avis') },
+              { id: 'no_offer' as FeedFilterTab, label: tr('بدون عروض', 'Sans offre') }
+            ].map((tab) => {
+              const isSelected = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => {
+                    setFeedSection('requests');
+                    setActiveTab(tab.id);
+                  }}
+                  className={`shrink-0 whitespace-nowrap px-4 py-1.5 rounded-full text-xs font-bold border transition cursor-pointer ${
+                    isSelected
+                      ? isDark
+                        ? 'bg-slate-700 border-slate-500 text-white shadow-2xs'
+                        : 'bg-slate-200/80 border-slate-300 text-slate-900 shadow-2xs'
+                      : isDark
+                      ? 'bg-gray-900 border-gray-700 text-gray-300 hover:bg-gray-800'
+                      : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
 
           <button
             type="button"
             onClick={() => setShowFiltersDrawer((prev) => !prev)}
-            className={`shrink-0 whitespace-nowrap px-3.5 py-2 rounded-full text-xs font-bold border flex items-center gap-1 transition cursor-pointer ${
+            className={`shrink-0 whitespace-nowrap px-3.5 py-1.5 rounded-full text-xs font-bold border flex items-center gap-1 transition cursor-pointer ${
               showFiltersDrawer || hasActiveSubFilters
                 ? 'bg-sky-500/15 border-sky-500/50 text-sky-700 dark:text-sky-300'
                 : isDark
                 ? 'bg-gray-900 border-gray-700 text-gray-300 hover:bg-gray-800'
                 : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
             }`}
-            title="تصفية حسب الولاية، المهنة أو البحث"
+            title={tr('تصفية حسب الولاية، المهنة أو البحث', 'Filtrer par wilaya, métier ou recherche')}
           >
             <SlidersHorizontal className="w-3.5 h-3.5" />
-            <span>تصفية</span>
+            <span>{tr('تصفية', 'Filtrer')}</span>
           </button>
         </div>
 
@@ -451,10 +478,10 @@ export const HomeFeed: React.FC<HomeFeedProps> = ({
                     : 'bg-slate-50 border-slate-200 text-slate-900'
                 }`}
               >
-                <option value="الكل">كل الولايات (58)</option>
+                <option value="الكل">{tr('كل الولايات (58)', 'Toutes les wilayas (58)')}</option>
                 {WILAYAS_DZ.map((w) => (
                   <option key={w} value={w}>
-                    {w}
+                    {translateWilaya(w, lang)}
                   </option>
                 ))}
               </select>
@@ -468,10 +495,12 @@ export const HomeFeed: React.FC<HomeFeedProps> = ({
                     : 'bg-slate-50 border-slate-200 text-slate-900'
                 }`}
               >
-                <option value="الكل">كل الحرف ({CRAFTS_LIST.length})</option>
+                <option value="الكل">
+                  {tr(`كل الحرف (${CRAFTS_LIST.length})`, `Tous les métiers (${CRAFTS_LIST.length})`)}
+                </option>
                 {CRAFTS_LIST.map((c) => (
                   <option key={c} value={c}>
-                    {getCraftIcon(c)} {c}
+                    {getCraftIcon(c)} {translateCraft(c, lang)}
                   </option>
                 ))}
               </select>
@@ -483,14 +512,14 @@ export const HomeFeed: React.FC<HomeFeedProps> = ({
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="ابحث عن طلب، بلدية، عطل..."
-                  className={`w-full h-9 pr-8 pl-3 rounded-xl border text-xs font-semibold outline-none ${
+                  placeholder={tr('ابحث عن طلب، بلدية، عطل...', 'Rechercher une demande, commune, service...')}
+                  className={`w-full h-9 ${isFr ? 'pl-8 pr-3' : 'pr-8 pl-3'} rounded-xl border text-xs font-semibold outline-none ${
                     isDark
                       ? 'bg-gray-900 border-gray-700 text-white placeholder-gray-500'
                       : 'bg-slate-50 border-slate-200 text-slate-900 placeholder-slate-500'
                   }`}
                 />
-                <Search className="w-3.5 h-3.5 absolute right-2.5 top-2.5 text-slate-400 pointer-events-none" />
+                <Search className={`w-3.5 h-3.5 absolute ${isFr ? 'left-2.5' : 'right-2.5'} top-2.5 text-slate-400 pointer-events-none`} />
               </div>
 
               {onRefreshLiveDb && (
@@ -567,7 +596,9 @@ export const HomeFeed: React.FC<HomeFeedProps> = ({
           {filteredCraftsmen.length === 0 ? (
             <div className="p-10 text-center space-y-2">
               <div className="text-3xl">👷</div>
-              <div className="font-bold text-sm">لا يوجد حرفيون مطابقون للبحث</div>
+              <div className="font-bold text-sm">
+                {tr('لا يوجد حرفيون مطابقون للبحث', 'Aucun artisan trouvé')}
+              </div>
               <button
                 type="button"
                 onClick={() => {
@@ -577,62 +608,76 @@ export const HomeFeed: React.FC<HomeFeedProps> = ({
                 }}
                 className="text-xs font-bold text-sky-600 dark:text-sky-400 hover:underline cursor-pointer"
               >
-                عرض جميع الحرفيين ({craftsmen.length})
+                {tr(`عرض جميع الحرفيين (${craftsmen.length})`, `Afficher tous les artisans (${craftsmen.length})`)}
               </button>
             </div>
           ) : (
-            filteredCraftsmen.map((craftsman) => {
-              const displayCraft = !craftsman.craft || craftsman.craft === 'سباك' ? 'بلومبي' : craftsman.craft;
-              const displayName = String(craftsman.name || '').replace(/سباك/g, 'بلومبي');
-              const displayBio = String(craftsman.bio || '').replace(/سباك/g, 'بلومبي');
-              const icon = getCraftIcon(displayCraft);
-              const crReviews = getLocalCraftsmanReviews(craftsman, ratings, requests);
-              const displayAvg =
-                crReviews.length > 0
-                  ? Number(
-                      (
-                        ((craftsman.baseAvg || 4.8) *
-                          Math.max(1, (craftsman.baseCount || 1) - crReviews.length) +
-                          crReviews.reduce((acc, r) => acc + r.stars, 0)) /
-                        Math.max(1, craftsman.baseCount || 1, crReviews.length)
-                      ).toFixed(1)
-                    )
-                  : Number((craftsman.baseAvg || 4.8).toFixed(1));
-              const displayCount = Math.max(craftsman.baseCount || 1, crReviews.length);
+            <>
+              {filteredCraftsmen.slice(0, visibleCraftsmenLimit).map((craftsman) => {
+                const displayCraft = !craftsman.craft || craftsman.craft === 'سباك' ? 'بلومبي' : craftsman.craft;
+                const displayName = String(craftsman.name || '').replace(/سباك/g, 'بلومبي');
+                const displayBio = String(craftsman.bio || '').replace(/سباك/g, 'بلومبي');
+                const icon = getCraftIcon(displayCraft);
+                const crReviews = getLocalCraftsmanReviews(craftsman, ratings, requests);
+                const displayAvg =
+                  crReviews.length > 0
+                    ? Number(
+                        (
+                          ((craftsman.baseAvg || 4.8) *
+                            Math.max(1, (craftsman.baseCount || 1) - crReviews.length) +
+                            crReviews.reduce((acc, r) => acc + r.stars, 0)) /
+                          Math.max(1, craftsman.baseCount || 1, crReviews.length)
+                        ).toFixed(1)
+                      )
+                    : Number((craftsman.baseAvg || 4.8).toFixed(1));
+                const displayCount = Math.max(craftsman.baseCount || 1, crReviews.length);
+                const regTs = Number(craftsman.createdAt || 0);
+                const isRecentSignup = regTs > 0 && now - regTs < 7 * 86400000;
 
-              return (
-                <div
-                  key={craftsman.id}
-                  onClick={() => onOpenCraftsmanProfile?.(craftsman)}
-                  className={`px-4 py-3.5 transition cursor-pointer ${
-                    isDark ? 'hover:bg-gray-900/60' : 'hover:bg-slate-50'
-                  }`}
-                >
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="flex items-center gap-3 min-w-0">
-                      <div className="w-11 h-11 rounded-full bg-emerald-600 text-white flex items-center justify-center text-lg shrink-0">
-                        {icon}
-                      </div>
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          <h3 className="font-bold text-sm text-sky-700 dark:text-sky-400 truncate">
-                            {displayName}
-                          </h3>
-                          {craftsman.isVerified && (
-                            <ShieldCheck className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
-                          )}
+                return (
+                  <div
+                    key={craftsman.id}
+                    onClick={() => onOpenCraftsmanProfile?.(craftsman)}
+                    className={`px-4 py-3.5 transition cursor-pointer ${
+                      isDark ? 'hover:bg-gray-900/60' : 'hover:bg-slate-50'
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="w-11 h-11 rounded-full bg-emerald-600 text-white flex items-center justify-center text-lg shrink-0">
+                          {icon}
                         </div>
-                        <div className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-gray-400 mt-0.5 flex-wrap">
-                          <span className="font-bold text-amber-600 dark:text-amber-400">
-                            {displayAvg.toFixed(1)} ★ ({displayCount})
-                          </span>
-                          <span>·</span>
-                          <span>{displayCraft}</span>
-                          <span>·</span>
-                          <span>{getWilayaShortName(craftsman.wilaya || '')}</span>
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <h3 className="font-bold text-sm text-sky-700 dark:text-sky-400 truncate">
+                              {displayName}
+                            </h3>
+                            {craftsman.isVerified && (
+                              <ShieldCheck className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                            )}
+                            {isRecentSignup && (
+                              <span className="px-1.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[10px] font-extrabold">
+                                {tr('مسجل جديد', 'Nouveau')}
+                              </span>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-gray-400 mt-0.5 flex-wrap">
+                            <span className="font-bold text-amber-600 dark:text-amber-400">
+                              {displayAvg.toFixed(1)} ★ ({displayCount})
+                            </span>
+                            <span>·</span>
+                            <span>{translateCraft(displayCraft, lang)}</span>
+                            <span>·</span>
+                            <span>{getWilayaShortName(craftsman.wilaya || '')}</span>
+                            {regTs > 0 && (
+                              <>
+                                <span>·</span>
+                                <span className="text-[11px]">{formatRelativeTimeLang(regTs, lang, now)}</span>
+                              </>
+                            )}
+                          </div>
                         </div>
                       </div>
-                    </div>
                   </div>
 
                   {displayBio && (
@@ -691,17 +736,14 @@ export const HomeFeed: React.FC<HomeFeedProps> = ({
                       );
                     })()}
 
-                  <div
-                    onClick={(e) => e.stopPropagation()}
-                    className="mt-2.5 flex items-center gap-2 flex-wrap"
-                  >
+                      <div className="mt-2.5 flex items-center gap-2 flex-wrap" onClick={(e) => e.stopPropagation()}>
                     <button
                       type="button"
                       onClick={onOpenCreateModal}
                       className="h-8 px-3 rounded-full bg-sky-500 hover:bg-sky-600 text-white text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
                     >
                       <Plus className="w-3.5 h-3.5" />
-                      <span>أضف طلبك ليتصل بك</span>
+                      <span>{tr('أضف طلبك ليتصل بك', 'Publier pour être rappelé')}</span>
                     </button>
                     {onRateCraftsmanDirect && (
                       <button
@@ -710,7 +752,7 @@ export const HomeFeed: React.FC<HomeFeedProps> = ({
                         className="h-8 px-3 rounded-full bg-slate-100 dark:bg-gray-800 text-slate-800 dark:text-gray-200 text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
                       >
                         <Star className="w-3.5 h-3.5 text-amber-400 fill-amber-400" />
-                        <span>تقييم</span>
+                        <span>{tr('تقييم', 'Évaluer')}</span>
                       </button>
                     )}
                     {onOpenCraftsmanProfile && (
@@ -720,22 +762,109 @@ export const HomeFeed: React.FC<HomeFeedProps> = ({
                         className="h-8 px-3 rounded-full bg-slate-100 dark:bg-gray-800 text-slate-700 dark:text-gray-200 text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
                       >
                         <Award className="w-3.5 h-3.5 text-amber-500" />
-                        <span>الملف</span>
+                        <span>{tr('الملف', 'Profil')}</span>
                       </button>
                     )}
                   </div>
                 </div>
               );
-            })
+              })}
+              {filteredCraftsmen.length > visibleCraftsmenLimit && (
+                <div className="p-4 text-center">
+                  <button
+                    type="button"
+                    onClick={() => setVisibleCraftsmenLimit((n) => n + 60)}
+                    className={`h-10 px-5 rounded-xl border text-xs font-extrabold cursor-pointer ${
+                      isDark
+                        ? 'bg-gray-900 border-gray-700 text-emerald-400 hover:bg-gray-800'
+                        : 'bg-emerald-50 border-emerald-200 text-emerald-800 hover:bg-emerald-100'
+                    }`}
+                  >
+                    {tr(
+                      `عرض المزيد من الحرفيين (${filteredCraftsmen.length - visibleCraftsmenLimit} متبقي)`,
+                      `Afficher plus d’artisans (${filteredCraftsmen.length - visibleCraftsmenLimit} restants)`
+                    )}
+                  </button>
+                </div>
+              )}
+            </>
           )}
         </div>
       ) : (
-        /* Clean Minimalist Requests Feed matching User's Reference Screenshots */
+        /* Clean Minimalist Requests Feed + Latest Registered Craftsmen Strip */
         <div className="divide-y divide-slate-200 dark:divide-gray-800">
+          {!hasActiveSubFilters && activeTab === 'all' && filteredCraftsmen.length > 0 && (
+            <div
+              className={`px-3 py-3 space-y-2 ${
+                isDark ? 'bg-[#121726]' : 'bg-emerald-50/45'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 text-xs font-extrabold text-emerald-700 dark:text-emerald-400">
+                  <Users className="w-4 h-4 shrink-0" />
+                  <span>
+                    {tr(
+                      `أحدث الحرفيين المسجلين (${filteredCraftsmen.length})`,
+                      `Nouveaux artisans inscrits (${filteredCraftsmen.length})`
+                    )}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setFeedSection('craftsmen')}
+                  className="text-[11px] font-extrabold text-sky-600 dark:text-sky-400 hover:underline cursor-pointer shrink-0"
+                >
+                  {tr('عرض الكل ←', 'Voir tout →')}
+                </button>
+              </div>
+
+              <div className="flex items-stretch gap-2 overflow-x-auto no-scrollbar pb-0.5">
+                {filteredCraftsmen.slice(0, 10).map((cr) => {
+                  const crCraft = !cr.craft || cr.craft === 'سباك' ? 'بلومبي' : cr.craft;
+                  const crName = String(cr.name || '').replace(/سباك/g, 'بلومبي');
+                  const crRegTs = Number(cr.createdAt || 0);
+                  return (
+                    <button
+                      key={cr.id}
+                      type="button"
+                      onClick={() => onOpenCraftsmanProfile?.(cr)}
+                      className={`shrink-0 w-44 p-2.5 rounded-2xl border ${isFr ? 'text-left' : 'text-right'} transition cursor-pointer flex flex-col justify-between gap-1.5 ${
+                        isDark
+                          ? 'bg-[#0f121d] border-gray-800 hover:border-emerald-600/60'
+                          : 'bg-white border-emerald-200/80 hover:border-emerald-400 shadow-2xs'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <div className="w-8 h-8 rounded-full bg-emerald-600 text-white flex items-center justify-center text-sm shrink-0">
+                          {getCraftIcon(crCraft)}
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="text-xs font-extrabold truncate text-sky-700 dark:text-sky-400">
+                            {crName}
+                          </div>
+                          <div className="text-[10px] font-bold text-slate-500 dark:text-gray-400 truncate">
+                            {translateCraft(crCraft, lang)} · {getWilayaShortName(cr.wilaya || '')}
+                          </div>
+                        </div>
+                      </div>
+                      <div className="flex items-center justify-between text-[10px] font-bold text-slate-500 dark:text-gray-400">
+                        <span className="text-amber-600 dark:text-amber-400">
+                          ★ {(cr.baseAvg || 4.9).toFixed(1)}
+                        </span>
+                        <span>
+                          {crRegTs > 0 ? formatRelativeTimeLang(crRegTs, lang, now) : tr('موثق ✓', 'Vérifié ✓')}
+                        </span>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
           {filteredRequests.length === 0 ? (
             <div className="p-10 text-center space-y-2">
               <div className="text-3xl">🔍</div>
-              <div className="font-bold text-sm">لا توجد طلبات مطابقة</div>
+              <div className="font-bold text-sm">{tr('لا توجد طلبات مطابقة', 'Aucune demande correspondante')}</div>
               <button
                 type="button"
                 onClick={() => {
@@ -746,7 +875,7 @@ export const HomeFeed: React.FC<HomeFeedProps> = ({
                 }}
                 className="text-xs font-bold text-sky-600 dark:text-sky-400 hover:underline cursor-pointer"
               >
-                عرض جميع الطلبات
+                {tr('عرض جميع الطلبات', 'Afficher toutes les demandes')}
               </button>
             </div>
           ) : (
@@ -755,7 +884,7 @@ export const HomeFeed: React.FC<HomeFeedProps> = ({
               const isRevealed = Boolean(isRegisteredCraftsman && revealedSet.has(req.id));
               const icon = getCraftIcon(req.craft);
               const cleanPhone = req.phone.replace(/\s+/g, '');
-              const relativeText = formatRelativeTime(req.createdAt, now);
+              const relativeText = formatRelativeTimeLang(req.createdAt, lang, now);
               const isCustomerAgreed = Boolean(
                 req.isAgreed ||
                   req.agreedByCraftsmanName ||
@@ -801,7 +930,7 @@ export const HomeFeed: React.FC<HomeFeedProps> = ({
                         <span className="font-medium truncate">{wilayaShort}</span>
                         <span aria-hidden="true">·</span>
                         <span className="font-medium whitespace-nowrap">
-                          {icon} {req.craft}
+                          {icon} {translateCraft(req.craft, lang)}
                         </span>
                       </div>
 
@@ -809,17 +938,17 @@ export const HomeFeed: React.FC<HomeFeedProps> = ({
                         {resolveSafeImageSrc(req.photoUrl, req.photoMediaUrl) && (
                           <span className="bg-sky-500/15 text-sky-700 dark:text-sky-300 font-bold text-[10px] px-2 py-0.5 rounded-full inline-flex items-center gap-1">
                             <Camera className="w-3 h-3" />
-                            <span>صورة</span>
+                            <span>{tr('صورة', 'Photo')}</span>
                           </span>
                         )}
                         {userMode === 'craftsman' && !isRevealed && (
                           <span className="bg-amber-400 text-amber-950 font-black text-[11px] px-2 py-0.5 rounded-full leading-none tabular-nums">
-                            25ن
+                            {tr('25ن', '25p')}
                           </span>
                         )}
                         {isRevealed && (
                           <span className="bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 font-bold text-[10px] px-2 py-0.5 rounded-full">
-                            مكشوف ✓
+                            {tr('مكشوف ✓', 'Débloqué ✓')}
                           </span>
                         )}
                         {isExpanded ? (
@@ -836,7 +965,7 @@ export const HomeFeed: React.FC<HomeFeedProps> = ({
                         isDark ? 'text-white' : 'text-slate-900'
                       }`}
                     >
-                      {req.priority ? 'مستعجل: ' : ''}
+                      {req.priority ? tr('مستعجل: ', 'Urgent : ') : ''}
                       {req.title}
                     </h3>
                   </div>
@@ -857,10 +986,10 @@ export const HomeFeed: React.FC<HomeFeedProps> = ({
                           </div>
                           <div>
                             <div className="text-xs text-slate-500 dark:text-gray-400">
-                              الزبون
+                              {tr('الزبون', 'Client')}
                             </div>
                             <div className="text-sm font-bold">
-                              {req.isCustomerOwn ? 'زبون مباشر' : 'زبون موثق'}
+                              {req.isCustomerOwn ? tr('زبون مباشر', 'Client direct') : tr('زبون موثق', 'Client vérifié')}
                             </div>
                           </div>
                         </div>
@@ -877,10 +1006,10 @@ export const HomeFeed: React.FC<HomeFeedProps> = ({
                           </div>
                           <div>
                             <div className="text-xs text-slate-500 dark:text-gray-400 mb-1">
-                              العنوان
+                              {tr('العنوان', 'Adresse')}
                             </div>
                             <span className="inline-block bg-slate-200/80 dark:bg-gray-800 text-slate-800 dark:text-gray-200 text-xs font-bold px-3 py-1 rounded-lg">
-                              {req.wilaya}
+                              {translateWilaya(req.wilaya, lang)}
                             </span>
                           </div>
                         </div>
@@ -890,7 +1019,7 @@ export const HomeFeed: React.FC<HomeFeedProps> = ({
                           rel="noopener noreferrer"
                           className="text-sky-600 dark:text-sky-400 text-xs font-bold hover:underline shrink-0"
                         >
-                          عرض على الخريطة
+                          {tr('عرض على الخريطة', 'Voir sur la carte')}
                         </a>
                       </div>
 
@@ -901,7 +1030,7 @@ export const HomeFeed: React.FC<HomeFeedProps> = ({
                         </div>
                         <div className="flex-1 min-w-0">
                           <div className="text-xs text-slate-500 dark:text-gray-400 mb-1">
-                            الهاتف
+                            {tr('الهاتف', 'Téléphone')}
                           </div>
                           {isRevealed || (userMode === 'customer' && req.isCustomerOwn) ? (
                             <div className="flex items-center gap-2 flex-wrap">
@@ -916,7 +1045,7 @@ export const HomeFeed: React.FC<HomeFeedProps> = ({
                                 className="h-8 px-3 rounded-lg bg-emerald-500 text-white text-xs font-bold inline-flex items-center gap-1"
                               >
                                 <Phone className="w-3.5 h-3.5" />
-                                <span>اتصال</span>
+                                <span>{tr('اتصال', 'Appeler')}</span>
                               </a>
                               <a
                                 href={`https://wa.me/213${cleanPhone.replace(/^0/, '')}`}
@@ -925,7 +1054,7 @@ export const HomeFeed: React.FC<HomeFeedProps> = ({
                                 className="h-8 px-3 rounded-lg bg-[#25D366] text-white text-xs font-bold inline-flex items-center gap-1"
                               >
                                 <MessageSquare className="w-3.5 h-3.5" />
-                                <span>واتساب</span>
+                                <span>WhatsApp</span>
                               </a>
                               <button
                                 type="button"
@@ -935,13 +1064,13 @@ export const HomeFeed: React.FC<HomeFeedProps> = ({
                                 {copiedId === req.id ? (
                                   <Check className="w-3.5 h-3.5 text-emerald-600" />
                                 ) : (
-                                  'نسخ'
+                                  tr('نسخ', 'Copier')
                                 )}
                               </button>
                             </div>
                           ) : userMode === 'customer' ? (
                             <span className="inline-block bg-slate-200/80 dark:bg-gray-800 text-slate-700 dark:text-gray-300 text-xs font-bold px-3 py-1.5 rounded-lg">
-                              🔒 خاص بطلبات الزبون (يظهر للحرفيين المسجلين)
+                              {tr('🔒 خاص بطلبات الزبون (يظهر للحرفيين المسجلين)', '🔒 Réservé aux artisans inscrits')}
                             </span>
                           ) : (
                             <button
@@ -949,7 +1078,7 @@ export const HomeFeed: React.FC<HomeFeedProps> = ({
                               onClick={() => onRevealPhone(req)}
                               className="bg-slate-200 hover:bg-slate-300 dark:bg-gray-800 dark:hover:bg-gray-700 text-slate-900 dark:text-white text-xs font-bold px-3.5 py-1.5 rounded-lg transition cursor-pointer"
                             >
-                              رؤية الرقم (25ن)
+                              {tr('رؤية الرقم (25ن)', 'Voir le numéro (25 pts)')}
                             </button>
                           )}
                         </div>
@@ -958,7 +1087,7 @@ export const HomeFeed: React.FC<HomeFeedProps> = ({
                       {/* Details Section */}
                       <div className="pt-1 space-y-1">
                         <div className="text-[11px] font-bold tracking-wide text-slate-500 dark:text-gray-400">
-                          التفاصيل
+                          {tr('التفاصيل', 'Détails')}
                         </div>
                         <p className="text-sm leading-relaxed text-slate-800 dark:text-gray-200">
                           {req.desc}
@@ -973,7 +1102,7 @@ export const HomeFeed: React.FC<HomeFeedProps> = ({
                           <div className="space-y-1.5">
                             <div className="text-[11px] font-bold text-sky-600 dark:text-sky-400 flex items-center gap-1">
                               <Camera className="w-3.5 h-3.5" />
-                              <span>صورة المشكل المرفقة من الزبون</span>
+                              <span>{tr('صورة المشكل المرفقة من الزبون', 'Photo jointe par le client')}</span>
                             </div>
                             <div className="relative rounded-2xl overflow-hidden border border-slate-200 dark:border-gray-700 bg-black/5">
                               <img
@@ -992,14 +1121,14 @@ export const HomeFeed: React.FC<HomeFeedProps> = ({
                                 className="absolute bottom-2 left-2 px-2.5 py-1 rounded-lg bg-black/65 text-white text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer"
                               >
                                 <ZoomIn className="w-3 h-3" />
-                                <span>تكبير الصورة</span>
+                                <span>{tr('تكبير الصورة', 'Agrandir')}</span>
                               </button>
                             </div>
                           </div>
                         );
                       })()}
 
-                      {/* Centered Primary Green Pill CTA + More Menu (like Screenshot 3 & 5) */}
+                      {/* Centered Primary Green Pill CTA + More Menu */}
                       <div className="flex items-center justify-center gap-3 pt-1">
                         {userMode === 'craftsman' && !isRevealed ? (
                           <button
@@ -1008,9 +1137,9 @@ export const HomeFeed: React.FC<HomeFeedProps> = ({
                             className="h-11 px-6 rounded-full bg-emerald-500 hover:bg-emerald-600 text-white font-extrabold text-sm shadow-sm flex items-center gap-2 transition active:scale-95 cursor-pointer"
                           >
                             <Hand className="w-4 h-4" />
-                            <span>كشف الهاتف وتقديم عرض</span>
+                            <span>{tr('كشف الهاتف وتقديم عرض', 'Débloquer le n° & proposer')}</span>
                             <span className="bg-amber-400 text-amber-950 font-black text-[11px] px-2 py-0.5 rounded-full">
-                              25ن
+                              {tr('25ن', '25p')}
                             </span>
                           </button>
                         ) : userMode === 'craftsman' && isRevealed ? (
@@ -1035,7 +1164,9 @@ export const HomeFeed: React.FC<HomeFeedProps> = ({
                           >
                             <Calendar className="w-4 h-4" />
                             <span>
-                              {isCustomerAgreed ? 'تعديل موعد الإتفاق' : 'تحديد موعد الإتفاق'}
+                              {isCustomerAgreed
+                                ? tr('تعديل موعد الإتفاق', 'Modifier le RDV')
+                                : tr('تحديد موعد الإتفاق', 'Fixer un RDV')}
                             </span>
                           </button>
                         ) : (
@@ -1045,7 +1176,7 @@ export const HomeFeed: React.FC<HomeFeedProps> = ({
                             className="h-11 px-6 rounded-full bg-emerald-500 hover:bg-emerald-600 text-white font-extrabold text-sm shadow-sm flex items-center gap-2 transition active:scale-95 cursor-pointer"
                           >
                             <ClipboardList className="w-4 h-4" />
-                            <span>عرض التفاصيل والخيارات</span>
+                            <span>{tr('عرض التفاصيل والخيارات', 'Voir détails & options')}</span>
                           </button>
                         )}
 
@@ -1053,7 +1184,7 @@ export const HomeFeed: React.FC<HomeFeedProps> = ({
                           type="button"
                           onClick={() => onSelectRequest(req)}
                           className="w-11 h-11 rounded-full bg-slate-200/80 hover:bg-slate-300 dark:bg-gray-800 dark:hover:bg-gray-700 text-slate-700 dark:text-gray-200 flex items-center justify-center transition cursor-pointer shrink-0"
-                          title="المزيد من الخيارات (تقييم، بلاغ...)"
+                          title={tr('المزيد من الخيارات (تقييم، بلاغ...)', 'Plus d’options (avis, signaler...)')}
                         >
                           <MoreVertical className="w-5 h-5" />
                         </button>
@@ -1404,14 +1535,14 @@ export const HomeFeed: React.FC<HomeFeedProps> = ({
         </div>
       )}
 
-      {/* Floating Blue Pill Action Button ("+ أضف طلبك") above Bottom Nav matching Screenshots */}
+      {/* Floating Blue Pill Action Button ("+ أضف طلبك") above Bottom Nav */}
       <button
         type="button"
         onClick={onOpenCreateModal}
-        className="fixed bottom-20 left-4 z-30 h-12 px-5 rounded-full bg-sky-500 hover:bg-sky-600 text-white font-extrabold text-sm shadow-lg shadow-sky-500/30 flex items-center gap-2 transition active:scale-95 cursor-pointer"
+        className={`fixed bottom-20 ${isFr ? 'right-4' : 'left-4'} z-30 h-12 px-5 rounded-full bg-sky-500 hover:bg-sky-600 text-white font-extrabold text-sm shadow-lg shadow-sky-500/30 flex items-center gap-2 transition active:scale-95 cursor-pointer`}
       >
         <Plus className="w-5 h-5 stroke-[2.5]" />
-        <span>أضف طلبك</span>
+        <span>{tr('أضف طلبك', 'Publier')}</span>
       </button>
 
       {lightboxItem && (

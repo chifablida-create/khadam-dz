@@ -60,10 +60,72 @@ export interface FirestoreErrorInfo {
   };
 }
 
+const FIRESTORE_QUOTA_COOLDOWN_KEY = 'kdz_firestore_quota_cooldown_v1';
 let firestoreQuotaCooldownUntil = 0;
+let activeFirestoreUnsubs: Array<() => void> = [];
+
+function readPersistedQuotaCooldownUntil(): number {
+  let until = firestoreQuotaCooldownUntil;
+  if (typeof window !== 'undefined') {
+    const winVal = Number((window as any).__KDZ_FIRESTORE_QUOTA_UNTIL__ || 0);
+    if (!Number.isNaN(winVal) && winVal > until) until = winVal;
+    try {
+      const raw = window.localStorage?.getItem(FIRESTORE_QUOTA_COOLDOWN_KEY);
+      const parsed = raw ? Number(raw) : 0;
+      if (!Number.isNaN(parsed) && parsed > until) until = parsed;
+    } catch {
+      // ignore storage errors
+    }
+  }
+  return until;
+}
+
+firestoreQuotaCooldownUntil = readPersistedQuotaCooldownUntil();
 
 export function isFirestoreQuotaCoolingDown(): boolean {
-  return Date.now() < firestoreQuotaCooldownUntil;
+  const until = readPersistedQuotaCooldownUntil();
+  firestoreQuotaCooldownUntil = until;
+  return Date.now() < until;
+}
+
+export function activateFirestoreQuotaFailover(reason: string = 'quota_exceeded'): void {
+  const until = Date.now() + 15 * 60 * 1000;
+  firestoreQuotaCooldownUntil = until;
+  if (typeof window !== 'undefined') {
+    (window as any).__KDZ_FIRESTORE_QUOTA_UNTIL__ = until;
+    try {
+      window.localStorage?.setItem(FIRESTORE_QUOTA_COOLDOWN_KEY, String(until));
+    } catch {
+      // ignore storage errors
+    }
+  }
+  // Stop active Firestore SDK snapshot listeners immediately so they stop retrying exhausted quota
+  if (activeFirestoreUnsubs.length > 0) {
+    const toStop = activeFirestoreUnsubs;
+    activeFirestoreUnsubs = [];
+    for (const unsub of toStop) {
+      try {
+        unsub();
+      } catch {
+        // ignore
+      }
+    }
+  }
+  console.warn('[Firestore Quota Protector] Quota limit reached; switching seamlessly to Supabase & Server:', reason);
+  if (typeof window !== 'undefined') {
+    try {
+      window.dispatchEvent(
+        new CustomEvent('khadam:firestore-quota-fallback', {
+          detail: { until, reason, activeBackend: 'supabase' }
+        })
+      );
+      if (typeof (window as any).__KDZ_FORCE_BOT_30S_SYNC__ === 'function') {
+        (window as any).__KDZ_FORCE_BOT_30S_SYNC__();
+      }
+    } catch {
+      // ignore event dispatch errors
+    }
+  }
 }
 
 export function handleFirestoreError(
@@ -75,10 +137,11 @@ export function handleFirestoreError(
   if (
     msg.includes('resource-exhausted') ||
     msg.includes('Quota exceeded') ||
-    msg.includes('429')
+    msg.includes('429') ||
+    msg.includes('permission-denied') ||
+    msg.includes('Missing or insufficient permissions')
   ) {
-    firestoreQuotaCooldownUntil = Date.now() + 10 * 60 * 1000;
-    console.warn('[Firestore Quota Protector] Quota limit reached; routing sync via Supabase & Server.');
+    activateFirestoreQuotaFailover(msg);
     return;
   }
   const errInfo: FirestoreErrorInfo = {
@@ -106,12 +169,21 @@ async function testConnection() {
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));
   } catch (error) {
-    if (error instanceof Error && error.message.includes('the client is offline')) {
+    const msg = error instanceof Error ? error.message : String(error);
+    if (msg.includes('resource-exhausted') || msg.includes('Quota exceeded') || msg.includes('429')) {
+      activateFirestoreQuotaFailover(msg);
+      return;
+    }
+    if (msg.includes('the client is offline')) {
       console.error('Please check your Firebase configuration.');
     }
   }
 }
-testConnection();
+if (typeof window !== 'undefined') {
+  setTimeout(() => {
+    void testConnection();
+  }, 4000);
+}
 
 function sanitizeDocId(rawId: string): string {
   const cleaned = String(rawId || '')
@@ -280,7 +352,7 @@ function parseAdminMessages(raw: unknown): ChatMessage[] {
 }
 
 export async function saveCraftsmanToFirestore(craftsman: CraftsmanUser): Promise<void> {
-  if (isDeletedCraftsmanInMemory(craftsman)) return;
+  if (isDeletedCraftsmanInMemory(craftsman) || isFirestoreQuotaCoolingDown()) return;
   const docId = sanitizeDocId(craftsman.id);
   const path = `craftsmen/${docId}`;
   try {
@@ -518,13 +590,8 @@ export async function saveRequestToFirestore(req: RequestItem): Promise<void> {
       basePayload.phone = sanitizePhoneForFirestore(resolvedPhone);
       await setDoc(doc(db, 'requests', docId), basePayload);
     } else {
-      const existingSnap = await getDocFromServer(doc(db, 'requests', docId)).catch(() => null);
-      if (existingSnap && existingSnap.exists()) {
-        await setDoc(doc(db, 'requests', docId), basePayload, { merge: true });
-      } else {
-        basePayload.phone = '0550000000';
-        await setDoc(doc(db, 'requests', docId), basePayload);
-      }
+      basePayload.phone = '0550000000';
+      await setDoc(doc(db, 'requests', docId), basePayload, { merge: true });
     }
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
@@ -532,6 +599,7 @@ export async function saveRequestToFirestore(req: RequestItem): Promise<void> {
 }
 
 export async function saveRatingToFirestore(rating: RatingItem): Promise<void> {
+  if (isFirestoreQuotaCoolingDown()) return;
   const docId = sanitizeDocId(rating.id);
   const path = `ratings/${docId}`;
   try {
@@ -559,6 +627,7 @@ export async function saveRatingToFirestore(rating: RatingItem): Promise<void> {
 }
 
 export async function saveRechargeToFirestore(rec: PendingRecharge): Promise<void> {
+  if (isFirestoreQuotaCoolingDown()) return;
   const docId = sanitizeDocId(rec.id);
   const path = `recharges/${docId}`;
   try {
@@ -583,6 +652,9 @@ export async function syncAllKhadamDataToFirestore(params: {
   requests: RequestItem[];
   pendingRecharges: PendingRecharge[];
 }): Promise<{ craftsmenCount: number; requestsCount: number; rechargesCount: number }> {
+  if (isFirestoreQuotaCoolingDown()) {
+    return { craftsmenCount: 0, requestsCount: 0, rechargesCount: 0 };
+  }
   const batch = writeBatch(db);
   let craftsmenCount = 0;
   let requestsCount = 0;
@@ -730,9 +802,12 @@ export function subscribeToKhadamFirestore(callbacks: {
   onRechargesSnapshot?: (recharges: PendingRecharge[]) => void;
   onRatingsSnapshot?: (ratings: RatingItem[]) => void;
 }): () => void {
+  if (isFirestoreQuotaCoolingDown()) {
+    return () => {};
+  }
   try {
     const unsubCraftsmen = onSnapshot(
-      query(collection(db, 'craftsmen'), where('status', 'in', ['active', 'suspended'])),
+      query(collection(db, 'craftsmen'), where('status', 'in', ['active', 'suspended']), limit(100)),
       (snap) => {
         if (snap.empty) return;
         const list: CraftsmanUser[] = [];
@@ -773,7 +848,7 @@ export function subscribeToKhadamFirestore(callbacks: {
     );
 
     const unsubRequests = onSnapshot(
-      query(collection(db, 'requests'), where('status', 'in', ['open', 'in_progress', 'completed'])),
+      query(collection(db, 'requests'), where('status', 'in', ['open', 'in_progress', 'completed']), limit(100)),
       (snap) => {
         if (snap.empty) return;
         const seenTitles = new Set<string>();
@@ -849,7 +924,7 @@ export function subscribeToKhadamFirestore(callbacks: {
     );
 
     const unsubRecharges = onSnapshot(
-      query(collection(db, 'recharges'), where('status', 'in', ['pending', 'approved', 'rejected'])),
+      query(collection(db, 'recharges'), where('status', 'in', ['pending', 'approved', 'rejected']), limit(100)),
       (snap) => {
         if (snap.empty) return;
         const list: PendingRecharge[] = snap.docs.map((d) => {
@@ -881,7 +956,7 @@ export function subscribeToKhadamFirestore(callbacks: {
     );
 
     const unsubRatings = onSnapshot(
-      query(collection(db, 'ratings'), where('stars', '>=', 1)),
+      query(collection(db, 'ratings'), where('stars', '>=', 1), limit(100)),
       (snap) => {
         if (snap.empty) return;
         const list: RatingItem[] = snap.docs.map((d) => {
@@ -912,12 +987,17 @@ export function subscribeToKhadamFirestore(callbacks: {
       }
     );
 
-    return () => {
-      unsubCraftsmen();
-      unsubRequests();
-      unsubRecharges();
-      unsubRatings();
+    const cleanup = () => {
+      activeFirestoreUnsubs = activeFirestoreUnsubs.filter(
+        (fn) => fn !== unsubCraftsmen && fn !== unsubRequests && fn !== unsubRecharges && fn !== unsubRatings
+      );
+      try { unsubCraftsmen(); } catch { /* ignore */ }
+      try { unsubRequests(); } catch { /* ignore */ }
+      try { unsubRecharges(); } catch { /* ignore */ }
+      try { unsubRatings(); } catch { /* ignore */ }
     };
+    activeFirestoreUnsubs.push(unsubCraftsmen, unsubRequests, unsubRecharges, unsubRatings);
+    return cleanup;
   } catch (err) {
     console.warn('Firestore subscription skipped:', err);
     return () => {};

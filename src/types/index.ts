@@ -64,6 +64,7 @@ export interface CraftsmanUser {
   points?: number;
   workPhotos?: CraftsmanWorkPhoto[];
   portfolioUpdatedAt?: number;
+  createdAt?: number;
   adminMessages?: ChatMessage[];
 }
 

@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { RECHARGE_PACKAGES, PAYMENT_METHODS } from '../data/constants';
 import { PendingRecharge, PointLog } from '../types';
+import { useLanguage } from '../utils/i18n';
 
 const BARIDIMOB_PLAY_STORE_URL =
   'https://play.google.com/store/apps/details?id=ru.bpc.mobilebank.bpc&hl=ar&gl=DZ';
@@ -91,6 +92,7 @@ export const PointsView: React.FC<PointsViewProps> = ({
   officialCle,
   isDark
 }) => {
+  const { tr } = useLanguage();
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [baridiLaunched, setBaridiLaunched] = useState<boolean>(false);
   const [showPointsRequest, setShowPointsRequest] = useState<boolean>(false);
@@ -123,10 +125,10 @@ export const PointsView: React.FC<PointsViewProps> = ({
               <Coins className="w-6 h-6 fill-amber-400 text-amber-400" />
             </div>
             <div>
-              <div className="text-xs text-gray-200 font-bold">رصيد النقاط الحالي للحرفي</div>
+              <div className="text-xs text-gray-200 font-bold">{tr('رصيد النقاط الحالي للحرفي', 'Solde de points actuel')}</div>
               <div className="text-2xl font-black tracking-tight text-white flex items-baseline gap-1.5">
                 <span>{points}</span>
-                <span className="text-sm font-black text-amber-400">نقطة</span>
+                <span className="text-sm font-black text-amber-400">{tr('نقطة', 'points')}</span>
               </div>
             </div>
           </div>
@@ -134,10 +136,10 @@ export const PointsView: React.FC<PointsViewProps> = ({
           <div className="text-left">
             <span className="inline-flex items-center gap-1 text-[11px] font-black px-2.5 py-1 rounded-full bg-emerald-500/30 text-white border border-emerald-500/50">
               <Sparkles className="w-3 h-3 text-lime-300" />
-              <span>50ن هدية تسجيل</span>
+              <span>{tr('50ن هدية تسجيل', '50 pts offerts')}</span>
             </span>
             <div className="text-[10px] text-gray-300 mt-1 font-mono font-bold">
-              يكفي لكشف {Math.floor(points / 25)} زبائن
+              {tr(`يكفي لكشف ${Math.floor(points / 25)} زبائن`, `Permet de voir ${Math.floor(points / 25)} client(s)`)}
             </div>
           </div>
         </div>
@@ -146,14 +148,17 @@ export const PointsView: React.FC<PointsViewProps> = ({
         <div className="rounded-2xl bg-white/10 backdrop-blur-md p-3 text-xs leading-relaxed border border-white/15 flex items-start gap-2.5 mb-3">
           <ShieldAlert className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
           <div>
-            <div className="font-black text-emerald-300 mb-0.5">نظام كشف أرقام الزبائن (25 نقطة):</div>
+            <div className="font-black text-emerald-300 mb-0.5">{tr('نظام كشف أرقام الزبائن (25 نقطة):', 'Déblocage des numéros (25 pts) :')}</div>
             <div className="text-white text-[11px] font-medium">
-              لا توجد عمولة على عملك! تكلفة كشف رقم هاتف أي زبون هي 25 نقطة فقط، لتتصل به مباشرة وتتفق على السعر والعمل بكامل الحرية.
+              {tr(
+                'لا توجد عمولة على عملك! تكلفة كشف رقم هاتف أي زبون هي 25 نقطة فقط، لتتصل به مباشرة وتتفق على السعر والعمل بكامل الحرية.',
+                'Aucune commission ! Débloquez le numéro du client pour 25 pts et convenez librement du tarif.'
+              )}
             </div>
           </div>
         </div>
 
-        {/* Camouflaged Toggle Button for Play Store Compliance: "طلب النقاط للحرفي" */}
+        {/* Toggle Button */}
         <button
           type="button"
           onClick={() => setShowPointsRequest((prev) => !prev)}
@@ -167,10 +172,10 @@ export const PointsView: React.FC<PointsViewProps> = ({
             <span className="w-8 h-8 rounded-xl bg-black/25 text-white flex items-center justify-center text-sm">
               🪙
             </span>
-            <span>طلب النقاط للحرفي</span>
+            <span>{tr('طلب النقاط للحرفي', 'Recharger mes points')}</span>
           </div>
           <span className="text-[11px] font-black bg-black/25 px-3 py-1 rounded-xl">
-            {showPointsRequest ? 'إخفاء ▲' : 'فتح ▼'}
+            {showPointsRequest ? tr('إخفاء ▲', 'Masquer ▲') : tr('فتح ▼', 'Ouvrir ▼')}
           </span>
         </button>
 
@@ -187,7 +192,7 @@ export const PointsView: React.FC<PointsViewProps> = ({
                   onClick={() => handleCopy(`${activeCcp} Clé ${activeCle}`, 'hero_ccp')}
                   className="text-[10px] font-black bg-amber-400 text-black px-2 py-0.5 rounded-full cursor-pointer"
                 >
-                  {copiedKey === 'hero_ccp' ? 'تم نسخ CCP ✓' : 'نسخ CCP'}
+                  {copiedKey === 'hero_ccp' ? tr('تم نسخ CCP ✓', 'CCP copié ✓') : tr('نسخ CCP', 'Copier CCP')}
                 </button>
               </div>
               <div className="flex items-center justify-between gap-2 bg-black/70 border border-emerald-500/40 rounded-xl p-2">
@@ -202,12 +207,12 @@ export const PointsView: React.FC<PointsViewProps> = ({
                   {copiedKey === 'hero_rip' ? (
                     <>
                       <Check className="w-3.5 h-3.5" />
-                      <span>تم النسخ ✓</span>
+                      <span>{tr('تم النسخ ✓', 'Copié ✓')}</span>
                     </>
                   ) : (
                     <>
                       <Copy className="w-3.5 h-3.5" />
-                      <span>نسخ الـ RIP</span>
+                      <span>{tr('نسخ الـ RIP', 'Copier RIP')}</span>
                     </>
                   )}
                 </button>
@@ -222,7 +227,7 @@ export const PointsView: React.FC<PointsViewProps> = ({
                 className="h-11 rounded-xl bg-gradient-to-r from-amber-400 to-orange-500 hover:from-amber-500 hover:to-orange-600 text-black font-black text-xs flex items-center justify-center gap-1.5 shadow-md cursor-pointer active:scale-95 transition"
               >
                 <UploadCloud className="w-4 h-4 shrink-0" />
-                <span>تحميل الوصل 📤</span>
+                <span>{tr('تحميل الوصل 📤', 'Envoyer reçu 📤')}</span>
               </button>
 
               <a
@@ -234,7 +239,7 @@ export const PointsView: React.FC<PointsViewProps> = ({
                 className="h-11 rounded-xl bg-gradient-to-r from-emerald-600 to-green-600 hover:from-emerald-500 hover:to-green-500 text-white font-black text-xs flex items-center justify-center gap-1.5 shadow-md cursor-pointer active:scale-95 transition no-underline"
               >
                 <Smartphone className="w-4 h-4 shrink-0" />
-                <span>بريدي موب 📲</span>
+                <span>BaridiMob 📲</span>
               </a>
 
               <button
@@ -249,7 +254,7 @@ export const PointsView: React.FC<PointsViewProps> = ({
                 className="col-span-2 h-11 rounded-xl bg-white/15 hover:bg-white/25 border border-emerald-400/50 text-white font-black text-xs flex items-center justify-center gap-1.5 shadow-md cursor-pointer active:scale-95 transition"
               >
                 <Bot className="w-4 h-4 text-emerald-400 shrink-0" />
-                <span>البوت الذكي 🤖</span>
+                <span>{tr('البوت الذكي 🤖', 'Assistant intelligent 🤖')}</span>
               </button>
             </div>
           </div>
@@ -261,8 +266,12 @@ export const PointsView: React.FC<PointsViewProps> = ({
             <div className="flex items-center gap-2">
               <span className="text-lg">⚠️</span>
               <div>
-                <div className="font-black text-red-300 text-[11px]">رصيدك منخفض ({points} نقطة - أقل من 25ن)!</div>
-                <div className="text-[10px] text-gray-200 font-bold">اضغط على طلب النقاط للحرفي بالأسفل لطلب رصيد إضافي.</div>
+                <div className="font-black text-red-300 text-[11px]">
+                  {tr(`رصيدك منخفض (${points} نقطة - أقل من 25ن)!`, `Solde faible (${points} pts < 25 pts)`)}
+                </div>
+                <div className="text-[10px] text-gray-200 font-bold">
+                  {tr('اضغط على طلب النقاط للحرفي بالأسفل لطلب رصيد إضافي.', 'Appuyez sur Recharger pour ajouter des points.')}
+                </div>
               </div>
             </div>
             <button
@@ -270,7 +279,7 @@ export const PointsView: React.FC<PointsViewProps> = ({
               onClick={() => setShowPointsRequest(true)}
               className="px-2.5 py-1.5 rounded-xl bg-gradient-to-r from-amber-400 to-orange-400 hover:from-amber-500 hover:to-orange-500 text-black text-[11px] font-black shrink-0 shadow-xs active:scale-95 transition"
             >
-              طلب النقاط ⚡
+              {tr('طلب النقاط ⚡', 'Recharger ⚡')}
             </button>
           </div>
         )}
@@ -283,10 +292,10 @@ export const PointsView: React.FC<PointsViewProps> = ({
           <div className="space-y-2.5">
             <div className="flex items-center justify-between">
               <h3 className={`text-sm font-black ${isDark ? 'text-white' : 'text-black'}`}>
-                باقات طلب النقاط للحرفي
+                {tr('باقات طلب النقاط للحرفي', 'Packs de recharge')}
               </h3>
               <span className={`text-xs font-bold ${isDark ? 'text-gray-300' : 'text-gray-900'}`}>
-                تفعيل فوري بعد إرسال الوصل
+                {tr('تفعيل فوري بعد إرسال الوصل', 'Activation rapide après reçu')}
               </span>
             </div>
 

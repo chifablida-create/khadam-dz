@@ -3,30 +3,69 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef, lazy, Suspense } from 'react';
 import { Navbar } from './components/Navbar';
 import { BottomNav } from './components/BottomNav';
 import { HomeFeed } from './components/HomeFeed';
-import { OrdersView } from './components/OrdersView';
-import { PointsView } from './components/PointsView';
-import { AccountView } from './components/AccountView';
 import { TopAlertBanner } from './components/TopAlertBanner';
 import { BotSyncBanner } from './components/BotSyncBanner';
 import { PushNotificationToast, UnifiedNotification } from './components/PushNotificationToast';
-import { CreateRequestModal } from './components/modals/CreateRequestModal';
-import { RequestDetailModal } from './components/modals/RequestDetailModal';
-import { UploadReceiptModal } from './components/modals/UploadReceiptModal';
-import { RatingModal } from './components/modals/RatingModal';
-import { CraftsmanProfileModal } from './components/modals/CraftsmanProfileModal';
-import { ComplaintModal } from './components/modals/ComplaintModal';
-import { AdminLoginModal } from './components/modals/AdminLoginModal';
-import { AdminDashboardModal } from './components/modals/AdminDashboardModal';
-import { AdminChatModal } from './components/modals/AdminChatModal';
-import { NotificationsModal } from './components/modals/NotificationsModal';
-import { PlayStoreModal } from './components/modals/PlayStoreModal';
-import { AppSharePromoModal } from './components/modals/AppSharePromoModal';
-import { KhadamGithubVercelModal } from './components/modals/KhadamGithubVercelModal';
-import { FacebookAdBotModal } from './components/modals/FacebookAdBotModal';
+
+const OrdersView = lazy(() =>
+  import('./components/OrdersView').then((m) => ({ default: m.OrdersView }))
+);
+const PointsView = lazy(() =>
+  import('./components/PointsView').then((m) => ({ default: m.PointsView }))
+);
+const AccountView = lazy(() =>
+  import('./components/AccountView').then((m) => ({ default: m.AccountView }))
+);
+const CreateRequestModal = lazy(() =>
+  import('./components/modals/CreateRequestModal').then((m) => ({ default: m.CreateRequestModal }))
+);
+const RequestDetailModal = lazy(() =>
+  import('./components/modals/RequestDetailModal').then((m) => ({ default: m.RequestDetailModal }))
+);
+const UploadReceiptModal = lazy(() =>
+  import('./components/modals/UploadReceiptModal').then((m) => ({ default: m.UploadReceiptModal }))
+);
+const RatingModal = lazy(() =>
+  import('./components/modals/RatingModal').then((m) => ({ default: m.RatingModal }))
+);
+const CraftsmanProfileModal = lazy(() =>
+  import('./components/modals/CraftsmanProfileModal').then((m) => ({
+    default: m.CraftsmanProfileModal
+  }))
+);
+const ComplaintModal = lazy(() =>
+  import('./components/modals/ComplaintModal').then((m) => ({ default: m.ComplaintModal }))
+);
+const AdminLoginModal = lazy(() =>
+  import('./components/modals/AdminLoginModal').then((m) => ({ default: m.AdminLoginModal }))
+);
+const AdminDashboardModal = lazy(() =>
+  import('./components/modals/AdminDashboardModal').then((m) => ({ default: m.AdminDashboardModal }))
+);
+const AdminChatModal = lazy(() =>
+  import('./components/modals/AdminChatModal').then((m) => ({ default: m.AdminChatModal }))
+);
+const NotificationsModal = lazy(() =>
+  import('./components/modals/NotificationsModal').then((m) => ({ default: m.NotificationsModal }))
+);
+const PlayStoreModal = lazy(() =>
+  import('./components/modals/PlayStoreModal').then((m) => ({ default: m.PlayStoreModal }))
+);
+const AppSharePromoModal = lazy(() =>
+  import('./components/modals/AppSharePromoModal').then((m) => ({ default: m.AppSharePromoModal }))
+);
+const KhadamGithubVercelModal = lazy(() =>
+  import('./components/modals/KhadamGithubVercelModal').then((m) => ({
+    default: m.KhadamGithubVercelModal
+  }))
+);
+const FacebookAdBotModal = lazy(() =>
+  import('./components/modals/FacebookAdBotModal').then((m) => ({ default: m.FacebookAdBotModal }))
+);
 import {
   useKeepAlive,
   getKhadamApiBase,
@@ -37,8 +76,6 @@ import {
   isFakeOrDeletedRequestItem,
   pushCraftsmanToFirestoreRest
 } from './hooks/useKeepAlive';
-import { buildKhadamCleanIndexHtml } from './utils/khadamGithubFilesBuilder';
-import { downloadGenuinePlayStoreAab } from './utils/downloadRealAab';
 import {
   saveCraftsmanToFirestore,
   saveRequestToFirestore,
@@ -48,7 +85,8 @@ import {
   deleteCraftsmanFromFirestore,
   clearFirestoreCraftsmanDeletedFlag,
   saveCraftsmanPortfolioSlotToFirestore,
-  subscribeToKhadamFirestore
+  subscribeToKhadamFirestore,
+  isFirestoreQuotaCoolingDown
 } from './firebase';
 import {
   isCraftsmanOwnerMatch,
@@ -64,6 +102,9 @@ import {
   syncCraftsmanPointsToSupabase,
   deleteDemandeFromSupabase,
   deleteArtisanFromSupabase,
+  saveRatingToSupabase,
+  saveRechargeToSupabase,
+  fetchRatingsAndRechargesFromSupabase,
   isRequestDeleted,
   isCraftsmanDeleted,
   mergeAdminMessagesLists,
@@ -109,12 +150,13 @@ import {
   AppNotification
 } from './types';
 import { mergeDialogueMessages } from './utils/dialogueHelper';
+import { useLanguage } from './utils/i18n';
 
 const INITIAL_REQUEST_TIME_MAP = new Map<string, number>(
   INITIAL_REQUESTS.map((r) => [r.id, r.createdAt])
 );
 
-const DEMO_SEED_CRAFTSMAN_IDS = new Set(['cp1', 'cp2', 'cp3', 'cp4', 'cp5', 'cp6']);
+const DEMO_SEED_CRAFTSMAN_IDS = new Set(['c1', 'cp1', 'cp2', 'cp3', 'cp4', 'cp5', 'cp6']);
 const DEMO_SEED_CARD_IDS = new Set([
   'r_1795938176019',
   'req_cr_cp1',
@@ -317,6 +359,12 @@ function mergeCraftsmanPairSafe(prev: CraftsmanUser | undefined, rawNext: Crafts
       : cleanPrev.points;
 
   const mergedAdminMessages = mergeAdminMessagesLists(cleanPrev.adminMessages, next.adminMessages);
+  const resolvedCreatedAt =
+    typeof next.createdAt === 'number' && next.createdAt > 0
+      ? next.createdAt
+      : typeof cleanPrev.createdAt === 'number' && cleanPrev.createdAt > 0
+      ? cleanPrev.createdAt
+      : undefined;
 
   return {
     ...cleanPrev,
@@ -325,6 +373,7 @@ function mergeCraftsmanPairSafe(prev: CraftsmanUser | undefined, rawNext: Crafts
     points: resolvedPoints,
     workPhotos: mergedPhotos,
     portfolioUpdatedAt: Math.max(prevTs, nextTs) || undefined,
+    ...(resolvedCreatedAt ? { createdAt: resolvedCreatedAt } : {}),
     ...(mergedAdminMessages.length > 0 ? { adminMessages: mergedAdminMessages } : {})
   };
 }
@@ -351,7 +400,15 @@ function mergeCraftsmenLists(serverList: CraftsmanUser[], localList: CraftsmanUs
     seenIds.add(item.id);
     result.push(item);
   }
-  return result;
+  return result.sort((a, b) => {
+    const aIsDemo = DEMO_SEED_CRAFTSMAN_IDS.has(String(a.id)) || normalizePhoneDigits(a.phone) === '0551234567';
+    const bIsDemo = DEMO_SEED_CRAFTSMAN_IDS.has(String(b.id)) || normalizePhoneDigits(b.phone) === '0551234567';
+    if (aIsDemo !== bIsDemo) return aIsDemo ? 1 : -1;
+    const aTs = Number(a.createdAt || 0);
+    const bTs = Number(b.createdAt || 0);
+    if (bTs !== aTs) return bTs - aTs;
+    return 0;
+  });
 }
 
 function readLocalArray<T>(key: string, fallback: T[]): T[] {
@@ -376,11 +433,12 @@ function writeLocalArray<T>(key: string, items: T[]): void {
 }
 
 export default function App() {
+  const { isFr, tr } = useLanguage();
   useEffect(() => {
     if (typeof document !== 'undefined') {
-      document.title = 'خدّام ديزاد - Khadam DZ';
+      document.title = isFr ? 'Khadam DZ - Artisans & Services' : 'خدّام ديزاد - Khadam DZ';
     }
-  }, []);
+  }, [isFr]);
 
   // Khadam DZ States — All data is synchronized via Supabase
   const [currentTab, setCurrentTab] = useState<'home' | 'orders' | 'points' | 'account'>('home');
@@ -714,11 +772,13 @@ export default function App() {
     setSelectedRequest((prev) => (prev && prev.id === updatedReq.id ? updatedReq : prev));
     saveDemandeToSupabase(updatedReq).catch(() => {});
     saveRequestToFirestore(updatedReq).catch(() => {});
-    fetch(`${getKhadamApiBase()}/api/khadam-dz/requests`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ request: updatedReq })
-    }).catch(() => {});
+    if (hasLocalExpressBackend()) {
+      fetch(`${getKhadamApiBase()}/api/khadam-dz/requests`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ request: updatedReq })
+      }).catch(() => {});
+    }
   };
 
   const buildWithDialogueMessage = (
@@ -1239,12 +1299,13 @@ export default function App() {
     setIsLoadingLiveDb(true);
     try {
       const apiBase = getKhadamApiBase();
-      const [supaDemandes, supaArtisans, supaCurrentCr, serverRes] = await Promise.all([
+      const [supaDemandes, supaArtisans, supaCurrentCr, supaExtra, serverRes] = await Promise.all([
         fetchDemandesFromSupabase(),
         fetchArtisansFromSupabase(silent ? 1 : 2),
         currentUser && isRealRegisteredCraftsman(currentUser)
           ? fetchArtisanByPhoneFromSupabase(currentUser.phone).catch(() => null)
           : Promise.resolve(null),
+        fetchRatingsAndRechargesFromSupabase().catch(() => ({ ratings: [], recharges: [] })),
         hasLocalExpressBackend()
           ? fetch(`${apiBase}/api/khadam-dz/state`, { cache: 'no-store' }).catch(() => null)
           : Promise.resolve(null)
@@ -1283,6 +1344,29 @@ export default function App() {
         setCraftsmen((prev) => mergeCraftsmenLists(combinedCraftsmen, prev));
       }
 
+      if (Array.isArray(supaExtra?.ratings) && supaExtra.ratings.length > 0) {
+        setRatings((prev) => {
+          const byId = new Map<string, RatingItem>();
+          for (const item of prev) if (item?.id) byId.set(item.id, item);
+          for (const item of supaExtra.ratings as RatingItem[]) if (item?.id) byId.set(item.id, item);
+          return Array.from(byId.values()).sort((a, b) => b.createdAt - a.createdAt);
+        });
+      }
+
+      if (Array.isArray(supaExtra?.recharges) && supaExtra.recharges.length > 0) {
+        setPendingRecharges((prev) => {
+          const byId = new Map<string, PendingRecharge>();
+          for (const item of prev) if (item?.id) byId.set(item.id, item);
+          for (const item of supaExtra.recharges as PendingRecharge[]) {
+            if (item?.id) {
+              const existing = byId.get(item.id);
+              byId.set(item.id, existing ? { ...existing, ...item } : item);
+            }
+          }
+          return Array.from(byId.values()).sort((a, b) => b.createdAt - a.createdAt);
+        });
+      }
+
       setLastSyncedAt(Date.now());
       if (!silent) {
         showSyncToast('✓ تمت مزامنة جميع الطلبات والحرفيين والنقاط من Supabase مباشرة!');
@@ -1298,72 +1382,105 @@ export default function App() {
   };
 
   useEffect(() => {
-    refreshLiveDatabase(true);
+    let unsubSupabase: (() => void) | null = null;
+    let unsubFirebase: (() => void) | null = null;
+    let isDisposed = false;
 
-    // 1. Real-Time Supabase Subscription (demandes + artisans)
-    const unsubSupabase = subscribeToSupabaseRealtime({
-      onDemandesSnapshot: (supaRequests) => {
-        if (Array.isArray(supaRequests) && supaRequests.length > 0) {
-          setRequests((prev) => mergeRequestsLists(supaRequests, prev));
-          setLastSyncedAt(Date.now());
-        }
-      },
-      onArtisansSnapshot: (supaCraftsmen) => {
-        if (Array.isArray(supaCraftsmen) && supaCraftsmen.length > 0) {
-          setCraftsmen((prev) => mergeCraftsmenLists(supaCraftsmen, prev));
-          setLastSyncedAt(Date.now());
-        }
-      },
-      onSingleDemandeChange: (demande) => {
-        if (demande && demande.id) {
-          setRequests((prev) => mergeRequestsLists([demande], prev));
-          setLastSyncedAt(Date.now());
-          if (!notifiedRequestIdsRef.current.has(demande.id)) {
-            notifyCraftsmanIfMatching(demande);
+    const initBootTimer = setTimeout(() => {
+      if (isDisposed) return;
+      refreshLiveDatabase(true);
+
+      // 1. Real-Time Supabase Subscription (demandes + artisans)
+      unsubSupabase = subscribeToSupabaseRealtime({
+        onDemandesSnapshot: (supaRequests) => {
+          if (Array.isArray(supaRequests) && supaRequests.length > 0) {
+            setRequests((prev) => mergeRequestsLists(supaRequests, prev));
+            setLastSyncedAt(Date.now());
+          }
+        },
+        onArtisansSnapshot: (supaCraftsmen) => {
+          if (Array.isArray(supaCraftsmen) && supaCraftsmen.length > 0) {
+            setCraftsmen((prev) => mergeCraftsmenLists(supaCraftsmen, prev));
+            setLastSyncedAt(Date.now());
+          }
+        },
+        onSingleDemandeChange: (demande) => {
+          if (demande && demande.id) {
+            setRequests((prev) => mergeRequestsLists([demande], prev));
+            setLastSyncedAt(Date.now());
+            if (!notifiedRequestIdsRef.current.has(demande.id)) {
+              notifyCraftsmanIfMatching(demande);
+            }
+          }
+        },
+        onSingleArtisanChange: (artisan) => {
+          if (artisan && artisan.id) {
+            setCraftsmen((prev) => mergeCraftsmenLists([artisan], prev));
+            setLastSyncedAt(Date.now());
+          }
+        },
+        onSingleRatingChange: (rating) => {
+          if (rating && rating.id) {
+            setRatings((prev) => {
+              const byId = new Map<string, RatingItem>();
+              for (const item of prev) if (item?.id) byId.set(item.id, item);
+              byId.set(String(rating.id), rating as RatingItem);
+              return Array.from(byId.values()).sort((a, b) => b.createdAt - a.createdAt);
+            });
+          }
+        },
+        onSingleRechargeChange: (recharge) => {
+          if (recharge && recharge.id) {
+            setPendingRecharges((prev) => {
+              const byId = new Map<string, PendingRecharge>();
+              for (const item of prev) if (item?.id) byId.set(item.id, item);
+              const existing = byId.get(String(recharge.id));
+              byId.set(
+                String(recharge.id),
+                existing ? { ...existing, ...(recharge as PendingRecharge) } : (recharge as PendingRecharge)
+              );
+              return Array.from(byId.values()).sort((a, b) => b.createdAt - a.createdAt);
+            });
           }
         }
-      },
-      onSingleArtisanChange: (artisan) => {
-        if (artisan && artisan.id) {
-          setCraftsmen((prev) => mergeCraftsmenLists([artisan], prev));
-          setLastSyncedAt(Date.now());
-        }
-      }
-    });
+      });
 
-    // 2. Keep Firebase Subscription intact alongside Supabase
-    const unsubFirebase = subscribeToKhadamFirestore({
-      onCraftsmenSnapshot: (fsCraftsmen) => {
-        if (Array.isArray(fsCraftsmen) && fsCraftsmen.length > 0) {
-          setCraftsmen((prev) => mergeCraftsmenLists(fsCraftsmen, prev));
-        }
-      },
-      onRequestsSnapshot: (fsRequests) => {
-        if (Array.isArray(fsRequests) && fsRequests.length > 0) {
-          setRequests((prev) => mergeRequestsLists(fsRequests, prev));
-        }
-      },
-      onRechargesSnapshot: (fsRecharges) => {
-        if (Array.isArray(fsRecharges) && fsRecharges.length > 0) {
-          setPendingRecharges((prev) => {
-            const byId = new Map<string, PendingRecharge>();
-            for (const item of prev) if (item?.id) byId.set(item.id, item);
-            for (const item of fsRecharges) if (item?.id) byId.set(item.id, item);
-            return Array.from(byId.values()).sort((a, b) => b.createdAt - a.createdAt);
-          });
-        }
-      },
-      onRatingsSnapshot: (fsRatings) => {
-        if (Array.isArray(fsRatings) && fsRatings.length > 0) {
-          setRatings((prev) => {
-            const byId = new Map<string, RatingItem>();
-            for (const item of prev) if (item?.id) byId.set(item.id, item);
-            for (const item of fsRatings) if (item?.id) byId.set(item.id, item);
-            return Array.from(byId.values()).sort((a, b) => b.createdAt - a.createdAt);
-          });
-        }
+      // 2. Keep Firebase Subscription intact alongside Supabase (automatically skipped if Firestore quota is cooling down)
+      if (!isFirestoreQuotaCoolingDown()) {
+        unsubFirebase = subscribeToKhadamFirestore({
+          onCraftsmenSnapshot: (fsCraftsmen) => {
+            if (Array.isArray(fsCraftsmen) && fsCraftsmen.length > 0) {
+              setCraftsmen((prev) => mergeCraftsmenLists(fsCraftsmen, prev));
+            }
+          },
+          onRequestsSnapshot: (fsRequests) => {
+            if (Array.isArray(fsRequests) && fsRequests.length > 0) {
+              setRequests((prev) => mergeRequestsLists(fsRequests, prev));
+            }
+          },
+          onRechargesSnapshot: (fsRecharges) => {
+            if (Array.isArray(fsRecharges) && fsRecharges.length > 0) {
+              setPendingRecharges((prev) => {
+                const byId = new Map<string, PendingRecharge>();
+                for (const item of prev) if (item?.id) byId.set(item.id, item);
+                for (const item of fsRecharges) if (item?.id) byId.set(item.id, item);
+                return Array.from(byId.values()).sort((a, b) => b.createdAt - a.createdAt);
+              });
+            }
+          },
+          onRatingsSnapshot: (fsRatings) => {
+            if (Array.isArray(fsRatings) && fsRatings.length > 0) {
+              setRatings((prev) => {
+                const byId = new Map<string, RatingItem>();
+                for (const item of prev) if (item?.id) byId.set(item.id, item);
+                for (const item of fsRatings) if (item?.id) byId.set(item.id, item);
+                return Array.from(byId.values()).sort((a, b) => b.createdAt - a.createdAt);
+              });
+            }
+          }
+        });
       }
-    });
+    }, 700);
 
     const bot30sAutoTimer = setInterval(() => {
       refreshLiveDatabase(true);
@@ -1395,19 +1512,72 @@ export default function App() {
         setCraftsmen((prev) => mergeCraftsmenLists([detail.artisan as CraftsmanUser], prev));
         setLastSyncedAt(Date.now());
       }
+      if (Array.isArray(detail.ratings) && detail.ratings.length > 0) {
+        setRatings((prev) => {
+          const byId = new Map<string, RatingItem>();
+          for (const item of prev) if (item?.id) byId.set(item.id, item);
+          for (const item of detail.ratings as RatingItem[]) if (item?.id) byId.set(item.id, item);
+          return Array.from(byId.values()).sort((a, b) => b.createdAt - a.createdAt);
+        });
+      }
+      if (detail.rating && detail.rating.id) {
+        setRatings((prev) => {
+          const byId = new Map<string, RatingItem>();
+          for (const item of prev) if (item?.id) byId.set(item.id, item);
+          byId.set(String(detail.rating.id), detail.rating as RatingItem);
+          return Array.from(byId.values()).sort((a, b) => b.createdAt - a.createdAt);
+        });
+      }
+      if (Array.isArray(detail.recharges) && detail.recharges.length > 0) {
+        setPendingRecharges((prev) => {
+          const byId = new Map<string, PendingRecharge>();
+          for (const item of prev) if (item?.id) byId.set(item.id, item);
+          for (const item of detail.recharges as PendingRecharge[]) {
+            if (item?.id) {
+              const existing = byId.get(item.id);
+              byId.set(item.id, existing ? { ...existing, ...item } : item);
+            }
+          }
+          return Array.from(byId.values()).sort((a, b) => b.createdAt - a.createdAt);
+        });
+      }
+      if (detail.recharge && detail.recharge.id) {
+        setPendingRecharges((prev) => {
+          const byId = new Map<string, PendingRecharge>();
+          for (const item of prev) if (item?.id) byId.set(item.id, item);
+          const existing = byId.get(String(detail.recharge.id));
+          byId.set(
+            String(detail.recharge.id),
+            existing ? { ...existing, ...(detail.recharge as PendingRecharge) } : (detail.recharge as PendingRecharge)
+          );
+          return Array.from(byId.values()).sort((a, b) => b.createdAt - a.createdAt);
+        });
+      }
+    };
+
+    const handleFirestoreQuotaFallback = () => {
+      if (unsubFirebase) {
+        try { unsubFirebase(); } catch { /* ignore */ }
+        unsubFirebase = null;
+      }
+      refreshLiveDatabase(true);
     };
 
     if (typeof window !== 'undefined') {
       window.addEventListener('khadam:supabase-sync', handleGuardianSyncEvent);
+      window.addEventListener('khadam:firestore-quota-fallback', handleFirestoreQuotaFallback);
     }
 
     return () => {
+      isDisposed = true;
+      clearTimeout(initBootTimer);
       clearInterval(bot30sAutoTimer);
       if (typeof window !== 'undefined') {
         window.removeEventListener('khadam:supabase-sync', handleGuardianSyncEvent);
+        window.removeEventListener('khadam:firestore-quota-fallback', handleFirestoreQuotaFallback);
       }
-      unsubSupabase();
-      unsubFirebase();
+      if (unsubSupabase) unsubSupabase();
+      if (unsubFirebase) unsubFirebase();
     };
   }, []);
 
@@ -1706,6 +1876,7 @@ export default function App() {
       autoApproved: isVerified
     };
     setPendingRecharges((prev) => [sanitizedRecharge, ...prev]);
+    saveRechargeToSupabase(sanitizedRecharge).catch(() => {});
     saveRechargeToFirestore(sanitizedRecharge).catch(() => {});
     if (isVerified) {
       const nextBalance = points + sanitizedRecharge.pts;
@@ -1762,11 +1933,15 @@ export default function App() {
             return nextPts;
           });
         }
-        return prev.map((r) =>
-          verifiedPending.some((vp) => vp.id === r.id)
-            ? { ...r, status: 'approved', autoApproved: true }
-            : r
-        );
+        return prev.map((r) => {
+          if (verifiedPending.some((vp) => vp.id === r.id)) {
+            const updated = { ...r, status: 'approved' as const, autoApproved: true };
+            saveRechargeToSupabase(updated).catch(() => {});
+            saveRechargeToFirestore(updated).catch(() => {});
+            return updated;
+          }
+          return r;
+        });
       });
     }, 8000);
     return () => clearInterval(autoBotInterval);
@@ -2011,7 +2186,7 @@ export default function App() {
 
   return (
     <div
-      dir="rtl"
+      dir={isFr ? 'ltr' : 'rtl'}
       className={`w-full max-w-full overflow-x-hidden min-h-screen flex flex-col ${
         isDark ? 'dark bg-[#0a0d14] text-white' : 'bg-gray-50 text-black'
       }`}
@@ -2134,7 +2309,16 @@ export default function App() {
               />
             )}
 
-            {currentTab === 'orders' && (
+            <Suspense
+              fallback={
+                currentTab !== 'home' ? (
+                  <div className="p-8 text-center text-xs font-bold text-gray-500">
+                    {tr('جاري التحميل...', 'Chargement...')}
+                  </div>
+                ) : null
+              }
+            >
+              {currentTab === 'orders' && (
               <OrdersView
                 userMode={userMode}
                 craftsmanName={currentUser?.name || ''}
@@ -2293,6 +2477,11 @@ export default function App() {
                     status: u.status || existingInCloud?.status || 'active',
                     points: newPointsBalance,
                     isVerified: true,
+                    createdAt:
+                      existingInCloud?.createdAt ||
+                      boundOnDevice?.createdAt ||
+                      u.createdAt ||
+                      Date.now(),
                     ...(preservedWorkPhotos ? { workPhotos: preservedWorkPhotos } : {}),
                     ...(preservedPortTs ? { portfolioUpdatedAt: preservedPortTs } : {})
                   };
@@ -2407,6 +2596,7 @@ export default function App() {
                 isDark={isDark}
               />
             )}
+            </Suspense>
           </main>
 
           <BotSyncBanner
@@ -2425,7 +2615,9 @@ export default function App() {
           />
 
           {/* Modals */}
-          <CreateRequestModal
+          <Suspense fallback={null}>
+            {isCreateModalOpen && (
+              <CreateRequestModal
             isOpen={isCreateModalOpen}
             onClose={() => setIsCreateModalOpen(false)}
             onCreateRequest={handleCreateRequest}
@@ -2434,10 +2626,12 @@ export default function App() {
               setUserMode('craftsman');
               setCurrentTab('account');
             }}
-            isDark={isDark}
-          />
+                isDark={isDark}
+              />
+            )}
 
-          <RequestDetailModal
+            {Boolean(selectedRequest) && (
+              <RequestDetailModal
             request={selectedRequest}
             onClose={() => setSelectedRequest(null)}
             isRevealed={
@@ -2460,10 +2654,12 @@ export default function App() {
             }
             onCompleteAndRate={handleCompleteAndRateRequest}
             onOpenCraftsmanProfileByName={handleOpenCraftsmanProfileByName}
-            isDark={isDark}
-          />
+                isDark={isDark}
+              />
+            )}
 
-          <UploadReceiptModal
+            {isUploadReceiptOpen && (
+              <UploadReceiptModal
             isOpen={isUploadReceiptOpen}
             onClose={() => setIsUploadReceiptOpen(false)}
             initialPackage={selectedPackage}
@@ -2472,10 +2668,12 @@ export default function App() {
             officialRip={settings.officialRip || '00799999000122089353'}
             officialHolder={settings.officialHolder || 'KHADAM DZ PLATFORM'}
             onSubmitReceipt={handleSubmitReceipt}
-            isDark={isDark}
-          />
+                isDark={isDark}
+              />
+            )}
 
-          <RatingModal
+            {(Boolean(ratingTarget) || Boolean(ratingTargetCraftsman)) && (
+              <RatingModal
             isOpen={!!ratingTarget || !!ratingTargetCraftsman}
             onClose={() => {
               setRatingTarget(null);
@@ -2491,6 +2689,7 @@ export default function App() {
             }
             onSubmitRating={(newRating) => {
               setRatings((prev) => [newRating, ...prev.filter((r) => r.id !== newRating.id)]);
+              saveRatingToSupabase(newRating).catch(() => {});
               saveRatingToFirestore(newRating).catch(() => {});
 
               // If associated with a customer request, mark request completed and save rating fields on it
@@ -2513,7 +2712,7 @@ export default function App() {
                 syncSingleRequestUpdate(updatedReq);
               }
 
-              // Update craftsman's rating average & count in craftsmen list and currentUser
+              // Update craftsman's rating average & count in craftsmen list, Supabase, and currentUser
               let updatedProfileToView: CraftsmanUser | null = null;
               setCraftsmen((prev) =>
                 prev.map((cr) => {
@@ -2535,8 +2734,9 @@ export default function App() {
                     baseCount: nextCount
                   };
                   updatedProfileToView = updatedCr;
+                  saveArtisanToSupabase(updatedCr, revealedPhones).catch(() => {});
                   saveCraftsmanToFirestore(updatedCr).catch(() => {});
-                  pushCraftsmanToFirestoreRest(updatedCr).catch(() => {});
+                  pushCraftsmanToFirestoreRest(updatedCr, revealedPhones, { skipSupabaseSync: true }).catch(() => {});
                   return updatedCr;
                 })
               );
@@ -2559,6 +2759,7 @@ export default function App() {
                   baseCount: nextCount
                 };
                 setCurrentUser(nextUser);
+                saveArtisanToSupabase(nextUser, revealedPhones).catch(() => {});
                 saveCraftsmanToFirestore(nextUser).catch(() => {});
               }
 
@@ -2593,10 +2794,12 @@ export default function App() {
                 `⭐ تم حفظ تقييمك (${newRating.stars}/5 نجوم) وتعليقك وعرضه مباشرة في ملف الحرفي (${newRating.craftsmanName})!`
               );
             }}
-            isDark={isDark}
-          />
+                isDark={isDark}
+              />
+            )}
 
-          <CraftsmanProfileModal
+            {Boolean(selectedCraftsmanProfile) && (
+              <CraftsmanProfileModal
             craftsman={selectedCraftsmanProfile}
             onClose={() => setSelectedCraftsmanProfile(null)}
             ratings={ratings}
@@ -2606,10 +2809,12 @@ export default function App() {
               setRatingTarget(null);
               setRatingTargetCraftsman(cr);
             }}
-            isDark={isDark}
-          />
+                isDark={isDark}
+              />
+            )}
 
-          <ComplaintModal
+            {Boolean(complaintTarget) && (
+              <ComplaintModal
             isOpen={!!complaintTarget}
             onClose={() => setComplaintTarget(null)}
             request={complaintTarget}
@@ -2618,10 +2823,12 @@ export default function App() {
               setComplaintTarget(null);
               showSyncToast('✓ تم إرسال الشكوى للإدارة.');
             }}
-            isDark={isDark}
-          />
+                isDark={isDark}
+              />
+            )}
 
-          <AdminLoginModal
+            {isAdminLoginOpen && (
+              <AdminLoginModal
             isOpen={isAdminLoginOpen}
             onClose={() => setIsAdminLoginOpen(false)}
             correctPass={settings.adminPass}
@@ -2630,10 +2837,12 @@ export default function App() {
               setIsAdminLoginOpen(false);
               setIsAdminDashboardOpen(true);
             }}
-            isDark={isDark}
-          />
+                isDark={isDark}
+              />
+            )}
 
-          <AdminDashboardModal
+            {isAdminDashboardOpen && (
+              <AdminDashboardModal
             isOpen={isAdminDashboardOpen}
             onClose={() => setIsAdminDashboardOpen(false)}
             revealedSet={revealedSet}
@@ -2689,6 +2898,7 @@ export default function App() {
               setPendingRecharges((prev) =>
                 prev.map((r) => (r.id === id ? approvedRec : r))
               );
+              saveRechargeToSupabase(approvedRec).catch(() => {});
               saveRechargeToFirestore(approvedRec).catch(() => {});
               const nextPts = points + target.pts;
               setPoints(nextPts);
@@ -2706,7 +2916,9 @@ export default function App() {
                 prev.map((r) => (r.id === id ? { ...r, status: 'rejected' } : r))
               );
               if (target) {
-                saveRechargeToFirestore({ ...target, status: 'rejected' }).catch(() => {});
+                const rejectedRec = { ...target, status: 'rejected' as const };
+                saveRechargeToSupabase(rejectedRec).catch(() => {});
+                saveRechargeToFirestore(rejectedRec).catch(() => {});
               }
             }}
             onApproveAllRecharges={() => {
@@ -2724,6 +2936,7 @@ export default function App() {
                 })
               );
               for (const rec of newlyApproved) {
+                saveRechargeToSupabase(rec).catch(() => {});
                 saveRechargeToFirestore(rec).catch(() => {});
               }
               if (totalAdded > 0) {
@@ -2775,6 +2988,7 @@ export default function App() {
                   if (r.id === id) {
                     const updated = { ...r, priority: !r.priority };
                     saveDemandeToSupabase(updated).catch(() => {});
+                    saveRequestToFirestore(updated).catch(() => {});
                     return updated;
                   }
                   return r;
@@ -2787,6 +3001,7 @@ export default function App() {
                   if (r.id === id) {
                     const updated = { ...r, status };
                     saveDemandeToSupabase(updated).catch(() => {});
+                    saveRequestToFirestore(updated).catch(() => {});
                     return updated;
                   }
                   return r;
@@ -3071,10 +3286,12 @@ export default function App() {
               });
               showSyncToast(`✅ تم شحن ${delta > 0 ? `+${delta}` : delta} نقطة لرقم (${phone}) فوراً!`);
             }}
-            isDark={isDark}
-          />
+                isDark={isDark}
+              />
+            )}
 
-          <AdminChatModal
+            {isAdminChatOpen && (
+              <AdminChatModal
             isOpen={isAdminChatOpen}
             onClose={() => setIsAdminChatOpen(false)}
             currentUser={currentUser}
@@ -3088,10 +3305,12 @@ export default function App() {
               setIsAdminChatOpen(false);
               handleRequestAdminAccess();
             }}
-            isDark={isDark}
-          />
+                isDark={isDark}
+              />
+            )}
 
-          <NotificationsModal
+            {isNotificationsOpen && (
+              <NotificationsModal
             isOpen={isNotificationsOpen}
             onClose={() => setIsNotificationsOpen(false)}
             notifications={notifications}
@@ -3132,31 +3351,39 @@ export default function App() {
             onScheduleBackgroundMatch={handleScheduleBackgroundTestNotification}
             userCraft={currentUser?.craft}
             points={points}
-            isDark={isDark}
-          />
+                isDark={isDark}
+              />
+            )}
 
-          <PlayStoreModal
+            {isPlayStoreOpen && (
+              <PlayStoreModal
             isOpen={isPlayStoreOpen}
             onClose={() => setIsPlayStoreOpen(false)}
-            isDark={isDark}
-          />
+                isDark={isDark}
+              />
+            )}
 
-          <AppSharePromoModal
+            {isPromoModalOpen && (
+              <AppSharePromoModal
             isOpen={isPromoModalOpen}
             onClose={() => setIsPromoModalOpen(false)}
             onOpenPlayStore={() => {
               setIsPromoModalOpen(false);
               setIsPlayStoreOpen(true);
             }}
-            isDark={isDark}
-          />
+                isDark={isDark}
+              />
+            )}
 
-          <KhadamGithubVercelModal
-            isOpen={isKhadamGithubVercelOpen}
-            onClose={() => setIsKhadamGithubVercelOpen(false)}
-          />
+            {isKhadamGithubVercelOpen && (
+              <KhadamGithubVercelModal
+                isOpen={isKhadamGithubVercelOpen}
+                onClose={() => setIsKhadamGithubVercelOpen(false)}
+              />
+            )}
 
-          <FacebookAdBotModal
+            {isFacebookBotOpen && (
+              <FacebookAdBotModal
             isOpen={isFacebookBotOpen}
             onClose={() => setIsFacebookBotOpen(false)}
             requests={requests}
@@ -3196,8 +3423,10 @@ export default function App() {
               saveCraftsmanToFirestore(newC).catch(() => {});
               showSyncToast(`👷‍♂️ سجل البوت الحرفي الحقيقي "${newC.name}" في Supabase (+50 نقطة)!`);
             }}
-            isDark={isDark}
-          />
+                isDark={isDark}
+              />
+            )}
+          </Suspense>
       </div>
     </div>
   );

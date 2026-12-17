@@ -4,6 +4,7 @@ import { DialogueChannel, RequestItem, RatingItem } from '../types';
 import { getCraftIcon, formatRelativeTime } from '../data/constants';
 import { getMessageChannel, parseDialogueMessages } from '../utils/dialogueHelper';
 import { resolveSafeImageSrc } from '../utils/imageCompressor';
+import { useLanguage, translateCraft, translateWilaya } from '../utils/i18n';
 import {
   resolveAgreementScheduledTimestamp,
   formatScheduledAppointmentAr,
@@ -51,6 +52,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
   onSelectRequest,
   isDark
 }) => {
+  const { lang, tr } = useLanguage();
   const [filterStatus, setFilterStatus] = useState<'all' | 'open' | 'completed'>('all');
   const [openDialogueOrderId, setOpenDialogueOrderId] = useState<string | null>(null);
   const [openPrivateOrderId, setOpenPrivateOrderId] = useState<string | null>(null);
@@ -76,12 +78,14 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
       <div className="flex items-center justify-between">
         <div>
           <h2 className={`text-base font-black ${isDark ? 'text-white' : 'text-black'}`}>
-            {userMode === 'craftsman' ? 'الطلبات المكشوفة - وضع الحرفي' : 'طلباتي ومتابعة العمل'}
+            {userMode === 'craftsman'
+              ? tr('الطلبات المكشوفة - وضع الحرفي', 'Demandes débloquées - Mode Artisan')
+              : tr('طلباتي ومتابعة العمل', 'Mes demandes & suivi')}
           </h2>
           <p className={`text-xs font-bold mt-0.5 ${isDark ? 'text-gray-300' : 'text-gray-900'}`}>
             {userMode === 'craftsman'
-              ? 'جميع أرقام الزبائن التي قمت بكشفها للتواصل والإنجاز'
-              : 'متابعة الحرفيين، التقييم النهائي بعد إتمام العمل أو الشكاوى'}
+              ? tr('جميع أرقام الزبائن التي قمت بكشفها للتواصل والإنجاز', 'Tous les numéros clients débloqués')
+              : tr('متابعة الحرفيين، التقييم النهائي بعد إتمام العمل أو الشكاوى', 'Suivi des artisans, avis et réclamations')}
           </p>
         </div>
         <span className={`text-xs font-black px-2.5 py-1 rounded-xl border ${
@@ -89,7 +93,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
             ? 'bg-emerald-950/80 text-white border-emerald-500/40' 
             : 'bg-emerald-100 text-black border-emerald-400 font-extrabold'
         }`}>
-          {userOrders.length} طلب
+          {userOrders.length} {tr('طلب', 'demande(s)')}
         </span>
       </div>
 
@@ -108,7 +112,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
               : 'text-black hover:text-emerald-700'
           }`}
         >
-          الكل ({userOrders.length})
+          {tr('الكل', 'Toutes')} ({userOrders.length})
         </button>
         <button
           type="button"
@@ -121,7 +125,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
               : 'text-black hover:text-emerald-700'
           }`}
         >
-          قيد التنفيذ ({userOrders.filter((r) => r.status !== 'completed').length})
+          {tr('قيد التنفيذ', 'En cours')} ({userOrders.filter((r) => r.status !== 'completed').length})
         </button>
         <button
           type="button"
@@ -134,7 +138,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
               : 'text-black hover:text-emerald-700'
           }`}
         >
-          تم الإنجاز ({userOrders.filter((r) => r.status === 'completed').length})
+          {tr('تم الإنجاز', 'Terminées')} ({userOrders.filter((r) => r.status === 'completed').length})
         </button>
       </div>
 
@@ -146,13 +150,19 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
           <div className="text-3xl">📋</div>
           <div className="font-black text-sm">
             {userMode === 'craftsman'
-              ? 'لم تقم بكشف أي رقم زبون بعد'
-              : 'ليس لديك أي طلب منشور حالياً'}
+              ? tr('لم تقم بكشف أي رقم زبون بعد', 'Aucun numéro client débloqué')
+              : tr('ليس لديك أي طلب منشور حالياً', 'Vous n’avez aucune demande publiée')}
           </div>
           <p className={`text-xs font-bold max-w-xs mx-auto ${isDark ? 'text-gray-300' : 'text-gray-900'}`}>
             {userMode === 'craftsman'
-              ? 'تصفح الرئيسية واكشف أرقام الزبائن (25 نقطة للطلب) للبدء في الاتصال بهم مباشرة.'
-              : 'انشر طلبك وسيتم إشعار أفضل الحرفيين المعتمدين في ولايتك فوراً.'}
+              ? tr(
+                  'تصفح الرئيسية واكشف أرقام الزبائن (25 نقطة للطلب) للبدء في الاتصال بهم مباشرة.',
+                  'Parcourez l’accueil et débloquez les numéros (25 pts) pour contacter les clients.'
+                )
+              : tr(
+                  'انشر طلبك وسيتم إشعار أفضل الحرفيين المعتمدين في ولايتك فوراً.',
+                  'Publiez votre demande pour alerter les artisans de votre wilaya.'
+                )}
           </p>
           {userMode === 'customer' && (
             <button
@@ -161,7 +171,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
               className="px-4 py-2 rounded-xl bg-emerald-600 text-white font-black text-xs inline-flex items-center gap-1 shadow-xs hover:bg-emerald-700"
             >
               <Plus className="w-4 h-4" />
-              <span>نشر طلب جديد الآن</span>
+              <span>{tr('نشر طلب جديد الآن', 'Publier une demande')}</span>
             </button>
           )}
         </div>
@@ -195,9 +205,10 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                       }`}>
                         <span className="flex items-center gap-0.5">
                           <MapPin className="w-3 h-3 text-red-600" />
-                          {order.wilaya}
+                          {translateWilaya(order.wilaya, lang)}
                         </span>
                         <span>•</span>
+                        <span>{translateCraft(order.craft, lang)}</span>
                         <span className="flex items-center gap-0.5">
                           <Clock className="w-3 h-3" />
                           {formatRelativeTime(order.createdAt)}

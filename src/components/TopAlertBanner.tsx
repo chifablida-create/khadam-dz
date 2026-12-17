@@ -2,6 +2,7 @@ import React from 'react';
 import { AlertTriangle, Sparkles, Coins, Zap, ArrowLeft, X, Eye, BellRing } from 'lucide-react';
 import { RequestItem } from '../types';
 import { getCraftIcon } from '../data/constants';
+import { useLanguage, translateCraft, translateWilaya } from '../utils/i18n';
 
 interface TopAlertBannerProps {
   points: number;
@@ -28,6 +29,7 @@ export const TopAlertBanner: React.FC<TopAlertBannerProps> = ({
   isMatchingDismissed = false,
   isDark
 }) => {
+  const { lang, tr } = useLanguage();
   const isLowPoints = points < 25;
 
   // If matching request is present and not dismissed, prioritize or show matching request
@@ -61,13 +63,13 @@ export const TopAlertBanner: React.FC<TopAlertBannerProps> = ({
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-1.5 flex-wrap">
                   <span className="text-[10px] font-black px-1.5 py-0.2 rounded-md bg-emerald-600 text-white">
-                    🎯 طلب جديد في تخصصك
+                    {tr('🎯 طلب جديد في تخصصك', '🎯 Nouvelle demande')}
                   </span>
                   <span className={`text-[11px] font-black truncate ${isDark ? 'text-white' : 'text-emerald-950'}`}>
-                    ({matchingRequest.craft})
+                    ({translateCraft(matchingRequest.craft, lang)})
                   </span>
                   <span className="text-[10px] font-bold text-gray-800 dark:text-gray-200">
-                    • {matchingRequest.wilaya}
+                    • {translateWilaya(matchingRequest.wilaya, lang)}
                   </span>
                 </div>
                 <p className={`text-xs font-bold truncate mt-0.5 ${isDark ? 'text-gray-200' : 'text-gray-900'}`}>
@@ -82,10 +84,10 @@ export const TopAlertBanner: React.FC<TopAlertBannerProps> = ({
                 type="button"
                 onClick={() => onViewMatchingRequest(matchingRequest)}
                 className="px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-black shadow-xs transition active:scale-95 flex items-center gap-1"
-                title="معاينة الطلب وكشف رقم الزبون"
+                title={tr('معاينة الطلب وكشف رقم الزبون', 'Voir la demande et débloquer le numéro')}
               >
                 <Eye className="w-3.5 h-3.5" />
-                <span>معاينة</span>
+                <span>{tr('معاينة', 'Voir')}</span>
               </button>
               {onDismissMatching && (
                 <button
@@ -94,7 +96,7 @@ export const TopAlertBanner: React.FC<TopAlertBannerProps> = ({
                   className={`w-6 h-6 rounded-lg flex items-center justify-center text-xs transition ${
                     isDark ? 'text-gray-400 hover:text-white hover:bg-white/10' : 'text-gray-700 hover:text-black hover:bg-black/10'
                   }`}
-                  title="إغلاق التنبيه"
+                  title={tr('إغلاق التنبيه', 'Fermer')}
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>
@@ -124,17 +126,20 @@ export const TopAlertBanner: React.FC<TopAlertBannerProps> = ({
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-1.5 flex-wrap">
                   <span className="text-[10px] font-black px-1.5 py-0.2 rounded-md bg-red-600 text-white">
-                    ⚠️ تنبيه الرصيد
+                    {tr('⚠️ تنبيه الرصيد', '⚠️ Solde faible')}
                   </span>
                   <span className={`text-[11px] font-black ${isDark ? 'text-amber-300' : 'text-amber-900'}`}>
-                    رصيدك الحالي: {points} نقطة
+                    {tr(`رصيدك الحالي: ${points} نقطة`, `Solde : ${points} pts`)}
                   </span>
                   <span className="text-[10px] font-bold text-red-600 dark:text-red-400">
-                    (أقل من 25ن)
+                    {tr('(أقل من 25ن)', '(< 25 pts)')}
                   </span>
                 </div>
                 <p className={`text-[11px] font-bold truncate mt-0.5 ${isDark ? 'text-gray-300' : 'text-gray-900'}`}>
-                  تحتاج 25ن لكشف أرقام الزبائن • اشحن فوراً لمواصلة العمل
+                  {tr(
+                    'تحتاج 25ن لكشف أرقام الزبائن • اشحن فوراً لمواصلة العمل',
+                    '25 pts requis pour voir les numéros • Rechargez maintenant'
+                  )}
                 </p>
               </div>
             </div>
@@ -145,10 +150,10 @@ export const TopAlertBanner: React.FC<TopAlertBannerProps> = ({
                 type="button"
                 onClick={onOpenRecharge}
                 className="px-2.5 py-1.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-black font-black text-[11px] shadow-xs transition active:scale-95 flex items-center gap-1"
-                title="شحن النقاط فوراً بالبطاقة الذهبية أو بريدي موب"
+                title={tr('شحن النقاط فوراً بالبطاقة الذهبية أو بريدي موب', 'Recharger par Edahabia ou BaridiMob')}
               >
                 <Zap className="w-3.5 h-3.5 fill-black" />
-                <span>شحن فوراً</span>
+                <span>{tr('شحن فوراً', 'Recharger')}</span>
               </button>
               {onDismissLowPoints && (
                 <button
@@ -157,7 +162,7 @@ export const TopAlertBanner: React.FC<TopAlertBannerProps> = ({
                   className={`w-6 h-6 rounded-lg flex items-center justify-center text-xs transition ${
                     isDark ? 'text-gray-400 hover:text-white hover:bg-white/10' : 'text-gray-700 hover:text-black hover:bg-black/10'
                   }`}
-                  title="إغلاق التنبيه"
+                  title={tr('إغلاق التنبيه', 'Fermer')}
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>

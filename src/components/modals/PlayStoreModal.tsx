@@ -488,8 +488,12 @@ npx @bubblewrap/cli build`;
                     <span className="font-mono font-black text-sky-300" dir="ltr">dz.khadam.app</span>
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-gray-300">اسم الملف المعتمد (1.4 MB):</span>
+                    <span className="text-gray-300">اسم الملف المعتمد (1.37 MB):</span>
                     <span className="font-mono font-black text-white" dir="ltr">khadam-dz-ameurali-signed.aab</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-gray-300">رقم الإصدار (Version Code):</span>
+                    <span className="font-mono font-black text-emerald-300" dir="ltr">11 (1.0.11)</span>
                   </div>
                   <div className="pt-1 border-t border-white/10">
                     <div className="text-[10px] text-gray-300 mb-0.5">بصمة الشهادة (SHA-256):</div>
@@ -519,6 +523,15 @@ npx @bubblewrap/cli build`;
                         : '📲 تحميل ملف khadam-dz-ameurali-signed.aab (بإمضاء ameurali)'}
                     </span>
                   </button>
+
+                  <a
+                    href="/khadam-dz-ameurali-signed.aab"
+                    download="khadam-dz-ameurali-signed.aab"
+                    className="w-full h-10 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400 text-amber-200 font-black text-xs flex items-center justify-center gap-2"
+                  >
+                    <Download className="w-4 h-4 shrink-0" />
+                    <span>⬇️ رابط تحميل مباشر للملف الممضي (1.37 MB • ملف واحد فقط)</span>
+                  </a>
 
                   {/* 1-Click Complete Google Play Store Bundle ZIP */}
                   <a

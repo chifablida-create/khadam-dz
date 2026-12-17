@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>تحميل AAB الإصدار 11 — خدّام ديزاد</title>
+  <style>
+    *{box-sizing:border-box}
+    body{margin:0;padding:16px;min-height:100vh;background:#0f172a;color:#f8fafc;font-family:system-ui,-apple-system,sans-serif;display:flex;align-items:center;justify-content:center}
+    .card{width:100%;max-width:420px;background:#1e293b;border:1px solid #334155;border-radius:20px;padding:20px;box-shadow:0 12px 32px rgba(0,0,0,.4)}
+    .badge{display:inline-block;background:#10b981;color:#022c22;font-weight:900;font-size:12px;padding:4px 10px;border-radius:99px;margin-bottom:10px}
+    h1{margin:0 0 8px;font-size:20px;font-weight:900}
+    .info{background:#0f172a;border:1px solid #334155;border-radius:14px;padding:12px;font-size:13px;line-height:1.8;margin:12px 0 16px}
+    .row{display:flex;justify-content:space-between;gap:8px}
+    .val{font-family:monospace;color:#34d399;font-weight:800;direction:ltr}
+    .btn{display:block;width:100%;text-align:center;text-decoration:none;border:none;border-radius:14px;padding:14px 16px;font-size:15px;font-weight:900;cursor:pointer;margin-bottom:10px}
+    .btn-primary{background:linear-gradient(135deg,#fbbf24,#f59e0b);color:#111827}
+    .btn-blob{background:#10b981;color:#022c22}
+    .btn-alt{background:#334155;color:#f8fafc;font-size:13px;padding:11px}
+    #status{display:none;margin-top:8px;padding:10px;border-radius:10px;background:#064e3b;color:#a7f3d0;font-size:13px;font-weight:700;text-align:center}
+  </style>
+</head>
+<body>
+  <div class="card">
+    <span class="badge">جاهز للرفع على Google Play ✓</span>
+    <h1>ملف AAB الرسمي — خدّام ديزاد</h1>
+    <div class="info">
+      <div class="row"><span>اسم الحزمة:</span><span class="val">dz.khadam.app</span></div>
+      <div class="row"><span>رقم الإصدار (Version Code):</span><span class="val">11 (1.0.11)</span></div>
+      <div class="row"><span>مفتاح الإمضاء:</span><span class="val">ameurali</span></div>
+      <div class="row"><span>الحجم:</span><span class="val">1.37 MB</span></div>
+    </div>
+    <a class="btn btn-primary" href="/khadam-dz-ameurali-signed.aab" download="khadam-dz-ameurali-signed.aab">📲 تحميل مباشر (الإصدار 11 الممضي)</a>
+    <button class="btn btn-blob" type="button" onclick="downloadBlob(this)">⚡ تحميل سريع بديل (إذا لم يبدأ تلقائياً)</button>
+    <a class="btn btn-alt" href="/api/aab/download?alias=ameurali" download="khadam-dz-ameurali-signed.aab">🔗 رابط تنزيل احتياطي</a>
+    <a class="btn btn-alt" href="/">← العودة إلى التطبيق</a>
+    <div id="status"></div>
+  </div>
+  <script>
+    function setStatus(msg, err) {
+      var el = document.getElementById('status');
+      el.style.display = 'block';
+      el.style.background = err ? '#7f1d1d' : '#064e3b';
+      el.style.color = err ? '#fecaca' : '#a7f3d0';
+      el.textContent = msg;
+    }
+    async function downloadBlob(btn) {
+      try {
+        btn.disabled = true;
+        setStatus('⏳ جاري سحب الملف الممضي (الإصدار 11)...', false);
+        var res = await fetch('/khadam-dz-ameurali-signed.aab?v=11', { cache: 'no-store' });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        var blob = await res.blob();
+        var url = URL.createObjectURL(blob);
+        var a = document.createElement('a');
+        a.href = url;
+        a.download = 'khadam-dz-ameurali-signed.aab';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(function(){ URL.revokeObjectURL(url); }, 10000);
+        setStatus('✓ تم بدء تنزيل khadam-dz-ameurali-signed.aab (الإصدار 11)', false);
+      } catch (e) {
+        setStatus('⚠️ تعذر السحب البديل، جاري التوجيه للتحميل المباشر...', true);
+        window.location.href = '/khadam-dz-ameurali-signed.aab';
+      } finally {
+        btn.disabled = false;
+      }
+    }
+  </script>
+</body>
+</html>

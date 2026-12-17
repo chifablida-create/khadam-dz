@@ -33,6 +33,7 @@ import { CraftsmanUser, CraftsmanWorkPhoto, RatingItem, RequestItem } from '../t
 import { CRAFTS_LIST, WILAYAS_DZ, RECHARGE_PACKAGES, getCraftIcon, formatRelativeTime } from '../data/constants';
 import { getCraftsmanReviewsList } from './modals/CraftsmanProfileModal';
 import { uploadKhadamImage, resolveSafeImageSrc } from '../utils/imageCompressor';
+import { useLanguage, translateCraft, translateWilaya } from '../utils/i18n';
 
 function copyRipSynchronously(ripText: string): boolean {
   try {
@@ -195,6 +196,7 @@ export const AccountView: React.FC<AccountViewProps> = ({
   onUpdatePortfolio,
   isDark
 }) => {
+  const { lang, tr } = useLanguage();
   const SINGLE_CRAFTSMAN_STORAGE_KEY = 'kdz_bound_single_craftsman_v1';
   const [boundRevision, setBoundRevision] = useState(0);
 
@@ -464,17 +466,17 @@ export const AccountView: React.FC<AccountViewProps> = ({
             <div>
               <h2 className={`text-base font-black ${isDark ? 'text-white' : 'text-black'}`}>
                 {isEditing
-                  ? 'تعديل بيانات حسابك الوحيد'
+                  ? tr('تعديل بيانات حسابك الوحيد', 'Modifier votre compte')
                   : boundSingleAccount
-                  ? 'الدخول إلى حسابك الوحيد المسجل'
-                  : 'تسجيل حساب الحرفي (حساب واحد فقط)'}
+                  ? tr('الدخول إلى حسابك الوحيد المسجل', 'Accéder à votre compte')
+                  : tr('تسجيل حساب الحرفي (حساب واحد فقط)', 'Inscription artisan (compte unique)')}
               </h2>
               <p className={`text-xs font-bold ${isDark ? 'text-gray-300' : 'text-gray-900'}`}>
                 {isEditing
-                  ? 'تحديث معلومات ملفك المهني (لا يمكن فتح أكثر من حساب)'
+                  ? tr('تحديث معلومات ملفك المهني (لا يمكن فتح أكثر من حساب)', 'Mettre à jour votre profil professionnel')
                   : boundSingleAccount
-                  ? 'يُسمح لكل حرفي بحساب واحد فقط مرتبط برقم هاتفه'
-                  : 'املأ بياناتك لإنشاء حسابك الوحيد والحصول على 50 نقطة هدية لمرة واحدة'}
+                  ? tr('يُسمح لكل حرفي بحساب واحد فقط مرتبط برقم هاتفه', 'Un seul compte par numéro de téléphone')
+                  : tr('املأ بياناتك لإنشاء حسابك الوحيد والحصول على 50 نقطة هدية لمرة واحدة', 'Créez votre compte et recevez 50 points offerts')}
               </p>
             </div>
           </div>
@@ -547,14 +549,14 @@ export const AccountView: React.FC<AccountViewProps> = ({
           <form onSubmit={handleSubmit} className="space-y-3">
             <div>
               <label className={`block text-xs font-black mb-1 ${isDark ? 'text-white' : 'text-black'}`}>
-                الاسم الكامل أو اسم الورشة *
+                {tr('الاسم الكامل أو اسم الورشة *', 'Nom complet ou atelier *')}
               </label>
               <input
                 type="text"
                 required
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder="مثال: يوسف السباك، ورشة النرجس للنجارة..."
+                placeholder={tr('مثال: يوسف السباك، ورشة النرجس للنجارة...', 'Ex: Youssef Plombier, Atelier...')}
                 className={`w-full h-11 px-3.5 rounded-xl border text-xs font-bold outline-none transition ${
                   isDark
                     ? 'bg-gray-800 border-gray-700 text-white focus:border-emerald-500'
@@ -566,7 +568,7 @@ export const AccountView: React.FC<AccountViewProps> = ({
             <div className="grid grid-cols-2 gap-2.5">
               <div>
                 <label className={`block text-xs font-black mb-1 ${isDark ? 'text-white' : 'text-black'}`}>
-                  الحرفة / المهنة *
+                  {tr('الحرفة / المهنة *', 'Métier / Spécialité *')}
                 </label>
                 <select
                   value={craft}
@@ -583,7 +585,7 @@ export const AccountView: React.FC<AccountViewProps> = ({
                       value={c}
                       className={isDark ? 'bg-gray-800 text-white' : 'bg-white text-black'}
                     >
-                      {getCraftIcon(c)} {c}
+                      {getCraftIcon(c)} {translateCraft(c, lang)}
                     </option>
                   ))}
                 </select>
@@ -591,7 +593,7 @@ export const AccountView: React.FC<AccountViewProps> = ({
 
               <div>
                 <label className={`block text-xs font-black mb-1 ${isDark ? 'text-white' : 'text-black'}`}>
-                  الولاية *
+                  {tr('الولاية *', 'Wilaya *')}
                 </label>
                 <select
                   value={wilaya}
@@ -608,7 +610,7 @@ export const AccountView: React.FC<AccountViewProps> = ({
                       value={w}
                       className={isDark ? 'bg-gray-800 text-white' : 'bg-white text-black'}
                     >
-                      {w}
+                      {translateWilaya(w, lang)}
                     </option>
                   ))}
                 </select>
@@ -618,7 +620,7 @@ export const AccountView: React.FC<AccountViewProps> = ({
             <div className="grid grid-cols-2 gap-2.5">
               <div>
                 <label className={`block text-xs font-black mb-1 ${isDark ? 'text-white' : 'text-black'}`}>
-                  رقم الهاتف للتواصل {isEditing && boundSingleAccount ? '🔒 (ثابت لحسابك)' : '*'}
+                  {tr('رقم الهاتف للتواصل', 'Téléphone')} {isEditing && boundSingleAccount ? tr('🔒 (ثابت لحسابك)', '🔒 (fixe)') : '*'}
                 </label>
                 <input
                   type="tel"
@@ -643,7 +645,7 @@ export const AccountView: React.FC<AccountViewProps> = ({
 
               <div>
                 <label className={`block text-xs font-black mb-1 ${isDark ? 'text-white' : 'text-black'}`}>
-                  سنوات الخبرة
+                  {tr('سنوات الخبرة', 'Expérience')}
                 </label>
                 <select
                   value={experience}
@@ -655,19 +657,19 @@ export const AccountView: React.FC<AccountViewProps> = ({
                   }`}
                 >
                   <option value="سنة واحدة" className={isDark ? 'bg-gray-800 text-white' : 'bg-white text-black'}>
-                    سنة واحدة
+                    {tr('سنة واحدة', '1 an')}
                   </option>
                   <option value="3 سنوات" className={isDark ? 'bg-gray-800 text-white' : 'bg-white text-black'}>
-                    3 سنوات
+                    {tr('3 سنوات', '3 ans')}
                   </option>
                   <option value="5 سنوات" className={isDark ? 'bg-gray-800 text-white' : 'bg-white text-black'}>
-                    5 سنوات
+                    {tr('5 سنوات', '5 ans')}
                   </option>
                   <option
                     value="10 سنوات فأكثر"
                     className={isDark ? 'bg-gray-800 text-white' : 'bg-white text-black'}
                   >
-                    10 سنوات فأكثر
+                    {tr('10 سنوات فأكثر', '10+ ans')}
                   </option>
                 </select>
               </div>
@@ -675,13 +677,13 @@ export const AccountView: React.FC<AccountViewProps> = ({
 
             <div>
               <label className={`block text-xs font-black mb-1 ${isDark ? 'text-white' : 'text-black'}`}>
-                نبذة عن خدماتك وخبرتك
+                {tr('نبذة عن خدماتك وخبرتك', 'À propos de vos services')}
               </label>
               <textarea
                 rows={2}
                 value={bio}
                 onChange={(e) => setBio(e.target.value)}
-                placeholder="أذكر تخصصك، المعدات التي تمتلكها، أوقات العمل..."
+                placeholder={tr('أذكر تخصصك، المعدات التي تمتلكها، أوقات العمل...', 'Décrivez votre spécialité, équipement, horaires...')}
                 className={`w-full p-3 rounded-xl border text-xs font-bold outline-none transition ${
                   isDark
                     ? 'bg-gray-800 border-gray-700 text-white focus:border-emerald-500'
@@ -697,10 +699,10 @@ export const AccountView: React.FC<AccountViewProps> = ({
                 className="flex-1 h-11 rounded-xl bg-gradient-to-r from-emerald-600 to-green-600 disabled:opacity-60 text-white font-black text-xs shadow-md hover:from-emerald-700 hover:to-green-700 transition cursor-pointer"
               >
                 {isSubmitting
-                  ? 'جارٍ التسجيل وحفظ البيانات...'
+                  ? tr('جارٍ التسجيل وحفظ البيانات...', 'Enregistrement en cours...')
                   : isEditing
-                  ? 'حفظ التعديلات'
-                  : 'تسجيل الحساب والحصول على 50ن'}
+                  ? tr('حفظ التعديلات', 'Enregistrer')
+                  : tr('تسجيل الحساب والحصول على 50ن', 'S’inscrire et recevoir 50 pts')}
               </button>
               {isEditing && (
                 <button
@@ -710,7 +712,7 @@ export const AccountView: React.FC<AccountViewProps> = ({
                     isDark ? 'border-gray-700 text-white' : 'border-gray-300 text-black'
                   }`}
                 >
-                  إلغاء
+                  {tr('إلغاء', 'Annuler')}
                 </button>
               )}
             </div>
@@ -752,7 +754,7 @@ export const AccountView: React.FC<AccountViewProps> = ({
                     </span>
                     <span className="inline-flex items-center gap-0.5 text-[10px] font-black px-1.5 py-0.5 rounded-full bg-emerald-600 text-white shadow-xs">
                       <ShieldCheck className="w-3 h-3 text-white" />
-                      <span>موثق DZ</span>
+                      <span>{tr('موثق DZ', 'Vérifié DZ')}</span>
                     </span>
                   </div>
 
@@ -761,11 +763,11 @@ export const AccountView: React.FC<AccountViewProps> = ({
                       isDark ? 'text-gray-200' : 'text-gray-900'
                     }`}
                   >
-                    <span>{currentUser.craft}</span>
+                    <span>{translateCraft(currentUser.craft, lang)}</span>
                     <span>•</span>
                     <span className="flex items-center gap-0.5">
                       <MapPin className="w-3 h-3 text-red-600" />
-                      {currentUser.wilaya}
+                      {translateWilaya(currentUser.wilaya || '', lang)}
                     </span>
                   </div>
 
@@ -788,7 +790,7 @@ export const AccountView: React.FC<AccountViewProps> = ({
                     ? 'bg-gray-800 border-gray-700 text-white'
                     : 'bg-gray-100 border-gray-300 text-black hover:bg-gray-200'
                 }`}
-                title="تعديل الحساب"
+                title={tr('تعديل الحساب', 'Modifier le compte')}
               >
                 <Edit3 className="w-4 h-4" />
               </button>
@@ -813,9 +815,9 @@ export const AccountView: React.FC<AccountViewProps> = ({
                 }`}
               >
                 <div className={`text-[10px] font-bold ${isDark ? 'text-gray-300' : 'text-gray-800'}`}>
-                  الرصيد
+                  {tr('الرصيد', 'Solde')}
                 </div>
-                <div className="text-sm font-black text-amber-500 mt-0.5">{points} ن</div>
+                <div className="text-sm font-black text-amber-500 mt-0.5">{points} {tr('ن', 'pts')}</div>
               </div>
               <div
                 className={`p-2.5 rounded-2xl border ${
@@ -823,7 +825,7 @@ export const AccountView: React.FC<AccountViewProps> = ({
                 }`}
               >
                 <div className={`text-[10px] font-bold ${isDark ? 'text-gray-300' : 'text-gray-800'}`}>
-                  طلبات كشفتها
+                  {tr('طلبات كشفتها', 'Débloquées')}
                 </div>
                 <div className={`text-sm font-black mt-0.5 ${isDark ? 'text-emerald-400' : 'text-black'}`}>
                   {revealedCount}
@@ -835,7 +837,7 @@ export const AccountView: React.FC<AccountViewProps> = ({
                 }`}
               >
                 <div className={`text-[10px] font-bold ${isDark ? 'text-gray-300' : 'text-gray-800'}`}>
-                  التقييم
+                  {tr('التقييم', 'Note')}
                 </div>
                 <div
                   className={`text-sm font-black mt-0.5 flex items-center justify-center gap-0.5 ${
@@ -1493,10 +1495,10 @@ export const AccountView: React.FC<AccountViewProps> = ({
               </div>
               <div>
                 <div className="font-black text-sm leading-snug text-white">
-                  الدعم الفني ومراسلة المنصة
+                  {tr('الدعم الفني ومراسلة المنصة', 'Support technique et messagerie')}
                 </div>
                 <div className="text-[11px] text-gray-200 mt-0.5 font-bold">
-                  محادثة مباشرة لمتابعة الطلبات، الشحن والدعم الفني
+                  {tr('محادثة مباشرة لمتابعة الطلبات، الشحن والدعم الفني', 'Chat direct pour suivre les demandes et la recharge')}
                 </div>
               </div>
             </div>
@@ -1506,7 +1508,7 @@ export const AccountView: React.FC<AccountViewProps> = ({
               onClick={onOpenAdminChat}
               className="px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white font-black text-xs transition active:scale-95 shrink-0 shadow-xs cursor-pointer"
             >
-              فتح المحادثة
+              {tr('فتح المحادثة', 'Ouvrir le chat')}
             </button>
           </div>
 
@@ -1585,7 +1587,9 @@ export const AccountView: React.FC<AccountViewProps> = ({
               onClick={() => setUserMode(userMode === 'craftsman' ? 'customer' : 'craftsman')}
               className="text-xs font-black text-emerald-600 dark:text-emerald-400 hover:underline cursor-pointer"
             >
-              التبديل إلى {userMode === 'craftsman' ? 'وضع الزبون' : 'وضع الحرفي'}
+              {userMode === 'craftsman'
+                ? tr('التبديل إلى وضع الزبون', 'Passer en mode client')
+                : tr('التبديل إلى وضع الحرفي', 'Passer en mode artisan')}
             </button>
 
             <button
@@ -1594,7 +1598,7 @@ export const AccountView: React.FC<AccountViewProps> = ({
               className="text-xs font-black text-red-600 hover:text-red-800 flex items-center gap-1 cursor-pointer"
             >
               <LogOut className="w-3.5 h-3.5" />
-              <span>تسجيل الخروج</span>
+              <span>{tr('تسجيل الخروج', 'Déconnexion')}</span>
             </button>
           </div>
         </div>

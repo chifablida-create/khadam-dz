@@ -36,7 +36,10 @@ import {
   Megaphone,
   Share2,
   Handshake,
-  Video
+  Video,
+  MessageSquare,
+  Clock,
+  ArrowUpDown
 } from 'lucide-react';
 import {
   PendingRecharge,
@@ -46,9 +49,10 @@ import {
   CraftsmanUser,
   PlatformSettings,
   BroadcastNotification,
-  DialogueChannel
+  DialogueChannel,
+  RequestDialogueMessage
 } from '../../types';
-import { CRAFTS_LIST, WILAYAS_DZ } from '../../data/constants';
+import { CRAFTS_LIST, WILAYAS_DZ, formatRelativeTime } from '../../data/constants';
 import {
   saveDemandeToSupabase,
   saveArtisanToSupabase,
@@ -56,10 +60,17 @@ import {
 } from '../../supabase.js';
 import { AdminConnectionsPanel } from './AdminConnectionsPanel';
 import {
+  getMessageChannel,
+  parseDialogueMessages,
   serializeDialogueMessages,
   isConnectedCustomerCraftsmanRequest,
   getConnectionAgreementState
 } from '../../utils/dialogueHelper';
+
+import {
+  isFirestoreQuotaCoolingDown,
+  activateFirestoreQuotaFailover
+} from '../../firebase';
 
 const FIRESTORE_ADMIN_REST_URL =
   'https://firestore.googleapis.com/v1/projects/charismatic-castle-z6shk/databases/ai-studio-khadamdz-e03a2bd4-f7fc-4cb5-9f70-63f2c22b676a/documents';
@@ -72,6 +83,7 @@ async function saveRequestDirectToFirestoreRest(req: RequestItem): Promise<void>
   } catch {
     // ignore
   }
+  if (isFirestoreQuotaCoolingDown()) return;
   try {
     const docId = String(req.id).trim().replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 120);
     if (!docId) return;
@@ -81,7 +93,7 @@ async function saveRequestDirectToFirestoreRest(req: RequestItem): Promise<void>
     const wilayaStr = String(req.wilaya || '09 البليدة').trim().slice(0, 80) || '09 البليدة';
     const statusStr = req.status === 'in_progress' || req.status === 'completed' ? req.status : 'open';
     const createdAtNum = Math.max(1000, Math.floor(Number(req.createdAt || Date.now())));
-    await fetch(`${FIRESTORE_ADMIN_REST_URL}/requests/${encodeURIComponent(docId)}?key=${FIRESTORE_ADMIN_API_KEY}`, {
+    const res = await fetch(`${FIRESTORE_ADMIN_REST_URL}/requests/${encodeURIComponent(docId)}?key=${FIRESTORE_ADMIN_API_KEY}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -107,6 +119,9 @@ async function saveRequestDirectToFirestoreRest(req: RequestItem): Promise<void>
         }
       })
     });
+    if (res.status === 429 || res.status === 401 || res.status === 403) {
+      activateFirestoreQuotaFailover(`admin_req_${res.status}`);
+    }
   } catch {
     // ignore network error
   }
@@ -120,6 +135,7 @@ async function saveCraftsmanDirectToFirestoreRest(c: CraftsmanUser): Promise<voi
   } catch {
     // ignore
   }
+  if (isFirestoreQuotaCoolingDown()) return;
   try {
     const docId = String(c.id).trim().replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 120);
     if (!docId) return;
@@ -133,7 +149,7 @@ async function saveCraftsmanDirectToFirestoreRest(c: CraftsmanUser): Promise<voi
     const adminMessagesJsonStr = Array.isArray(c.adminMessages) && c.adminMessages.length > 0
       ? JSON.stringify(c.adminMessages.slice(-40)).slice(0, 14900)
       : '';
-    await fetch(`${FIRESTORE_ADMIN_REST_URL}/craftsmen/${encodeURIComponent(docId)}?key=${FIRESTORE_ADMIN_API_KEY}`, {
+    const res = await fetch(`${FIRESTORE_ADMIN_REST_URL}/craftsmen/${encodeURIComponent(docId)}?key=${FIRESTORE_ADMIN_API_KEY}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -156,6 +172,9 @@ async function saveCraftsmanDirectToFirestoreRest(c: CraftsmanUser): Promise<voi
         }
       })
     });
+    if (res.status === 429 || res.status === 401 || res.status === 403) {
+      activateFirestoreQuotaFailover(`admin_cr_${res.status}`);
+    }
   } catch {
     // ignore network error
   }
@@ -289,7 +308,13 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
   isDark
 }) => {
   const [localForceOpen, setLocalForceOpen] = useState<boolean>(false);
-  const [activeTab, setActiveTab] = useState<'bot' | 'fb_bot' | 'connections' | 'recharges' | 'craftsmen' | 'chats' | 'requests' | 'complaints' | 'settings'>('connections');
+  const [activeTab, setActiveTab] = useState<'bot' | 'fb_bot' | 'connections' | 'recharges' | 'craftsmen' | 'chats' | 'customer_chats' | 'requests' | 'complaints' | 'settings'>('connections');
+  const [craftsmenSortOrder, setCraftsmenSortOrder] = useState<'desc' | 'asc'>('desc');
+  const [visibleAdminCraftsmenLimit, setVisibleAdminCraftsmenLimit] = useState<number>(60);
+  const [customerChatSearch, setCustomerChatSearch] = useState<string>('');
+  const [selectedCustomerChatReqId, setSelectedCustomerChatReqId] = useState<string>(requests[0]?.id || '');
+  const [customerChatChannel, setCustomerChatChannel] = useState<'admin_customer' | 'shared'>('admin_customer');
+  const [customerReplyText, setCustomerReplyText] = useState<string>('');
   const [fbPublisherName, setFbPublisherName] = useState<string>('Froid Chaude — شفاء البليدة');
   const [fbTargetWilaya, setFbTargetWilaya] = useState<string>('09 البليدة');
   const [fbTargetCraft, setFbTargetCraft] = useState<string>('بلومبي');
@@ -547,6 +572,67 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
       .trim();
   };
 
+  const ADMIN_DEMO_CRAFTSMAN_IDS = new Set(['c1', 'cp1', 'cp2', 'cp3', 'cp4', 'cp5', 'cp6']);
+  const isDemoSeedCraftsman = (c: CraftsmanUser): boolean => {
+    return ADMIN_DEMO_CRAFTSMAN_IDS.has(String(c.id || '')) || normalizePhone(c.phone) === '0551234567';
+  };
+
+  const getCraftsmanRegistrationTs = (c: CraftsmanUser): number => {
+    if (typeof c.createdAt === 'number' && Number.isFinite(c.createdAt) && c.createdAt > 1000000000) {
+      return c.createdAt;
+    }
+    const idMatch = String(c.id || '').match(/(\d{13})/);
+    if (idMatch) {
+      const parsed = Number(idMatch[1]);
+      if (Number.isFinite(parsed) && parsed > 1500000000000) return parsed;
+    }
+    return 0;
+  };
+
+  const formatCraftsmanDateTime = (ts: number) => {
+    if (!ts || ts <= 0) return null;
+    try {
+      const d = new Date(ts);
+      if (Number.isNaN(d.getTime())) return null;
+      const day = String(d.getDate()).padStart(2, '0');
+      const month = String(d.getMonth() + 1).padStart(2, '0');
+      const year = d.getFullYear();
+      const hh = String(d.getHours()).padStart(2, '0');
+      const mm = String(d.getMinutes()).padStart(2, '0');
+      return {
+        dateStr: `${day}/${month}/${year}`,
+        timeStr: `${hh}:${mm}`,
+        relStr: formatRelativeTime(ts, nowTickTs)
+      };
+    } catch {
+      return null;
+    }
+  };
+
+  const sortCraftsmenChronologically = (
+    list: CraftsmanUser[],
+    order: 'desc' | 'asc' = 'desc'
+  ): CraftsmanUser[] => {
+    return [...list].sort((a, b) => {
+      const demoA = isDemoSeedCraftsman(a) ? 1 : 0;
+      const demoB = isDemoSeedCraftsman(b) ? 1 : 0;
+      if (demoA !== demoB) return demoA - demoB;
+      const tsA = getCraftsmanRegistrationTs(a);
+      const tsB = getCraftsmanRegistrationTs(b);
+      if (order === 'asc') {
+        if (tsA > 0 && tsB > 0 && tsA !== tsB) return tsA - tsB;
+        if (tsA > 0 && tsB === 0) return -1;
+        if (tsB > 0 && tsA === 0) return 1;
+      } else {
+        if (tsA !== tsB) return tsB - tsA;
+      }
+      return String(a.name || '').localeCompare(String(b.name || ''), 'ar');
+    });
+  };
+
+  const sortedCraftsmen = sortCraftsmenChronologically(craftsmen, craftsmenSortOrder);
+  const sortedCraftsmenNewestFirst = sortCraftsmenChronologically(craftsmen, 'desc');
+
   // Get live points balance of a craftsman (synced with currentUser/global points)
   const getCraftsmanPoints = (c: CraftsmanUser): number => {
     const isCurrent =
@@ -558,9 +644,9 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
     return typeof c.points === 'number' ? c.points : 250;
   };
 
-  // Filter craftsmen by phone number (or name/craft/wilaya)
+  // Filter craftsmen by phone number (or name/craft/wilaya) — automatically sorted by date & time
   const normalizedQuery = normalizePhone(phoneSearchQuery);
-  const filteredCraftsmenByPhone = craftsmen.filter((c) => {
+  const filteredCraftsmenByPhone = sortedCraftsmen.filter((c) => {
     const q = phoneSearchQuery.trim().toLowerCase();
     if (!q) return true;
     const normCPhone = normalizePhone(c.phone);
@@ -575,7 +661,7 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
 
   // Filter craftsmen inside Settings Direct Messaging selector
   const normalizedSettingsQuery = normalizePhone(settingsCraftsmanSearch);
-  const filteredSettingsCraftsmen = craftsmen.filter((c) => {
+  const filteredSettingsCraftsmen = sortedCraftsmenNewestFirst.filter((c) => {
     const q = settingsCraftsmanSearch.trim().toLowerCase();
     if (!q) return true;
     return (
@@ -593,7 +679,7 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
 
   // Filter craftsmen inside Chats Tab
   const normalizedChatQuery = normalizePhone(chatCraftsmanSearch);
-  const filteredChatCraftsmen = craftsmen.filter((c) => {
+  const filteredChatCraftsmen = sortedCraftsmenNewestFirst.filter((c) => {
     const q = chatCraftsmanSearch.trim().toLowerCase();
     if (!q) return true;
     return (
@@ -605,20 +691,84 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
     );
   });
 
-  // Filter customer requests in Requests Tab
+  // Filter customer requests in Requests Tab (newest first)
   const normalizedReqQuery = normalizePhone(requestSearchQuery);
-  const filteredRequestsAdmin = requests.filter((r) => {
-    const q = requestSearchQuery.trim().toLowerCase();
-    if (!q) return true;
-    return (
-      normalizePhone(r.phone).includes(normalizedReqQuery) ||
-      r.phone.includes(requestSearchQuery.trim()) ||
-      String(r.title || '').toLowerCase().includes(q) ||
-      String(r.desc || '').toLowerCase().includes(q) ||
-      String(r.craft || '').toLowerCase().includes(q) ||
-      String(r.wilaya || '').toLowerCase().includes(q)
-    );
-  });
+  const filteredRequestsAdmin = [...requests]
+    .sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0))
+    .filter((r) => {
+      const q = requestSearchQuery.trim().toLowerCase();
+      if (!q) return true;
+      return (
+        normalizePhone(r.phone).includes(normalizedReqQuery) ||
+        r.phone.includes(requestSearchQuery.trim()) ||
+        String(r.title || '').toLowerCase().includes(q) ||
+        String(r.desc || '').toLowerCase().includes(q) ||
+        String(r.craft || '').toLowerCase().includes(q) ||
+        String(r.wilaya || '').toLowerCase().includes(q)
+      );
+    });
+
+  // Customer Chats Helpers (Admin ↔ Customer direct 1-on-1 via admin_customer & shared dialogue)
+  const getCustomerChannelMessages = (req: RequestItem, ch: 'admin_customer' | 'shared') =>
+    parseDialogueMessages(req.dialogueMessages).filter((m) => getMessageChannel(m) === ch);
+
+  const activeCustomerChatsCount = requests.filter(
+    (r) => getCustomerChannelMessages(r, 'admin_customer').length > 0
+  ).length;
+
+  const normalizedCustomerChatQuery = normalizePhone(customerChatSearch);
+  const filteredCustomerChatRequests = [...requests]
+    .filter((r) => {
+      const q = customerChatSearch.trim().toLowerCase();
+      if (!q) return true;
+      return (
+        normalizePhone(r.phone).includes(normalizedCustomerChatQuery) ||
+        String(r.phone || '').includes(customerChatSearch.trim()) ||
+        String(r.title || '').toLowerCase().includes(q) ||
+        String(r.craft || '').toLowerCase().includes(q) ||
+        String(r.wilaya || '').toLowerCase().includes(q)
+      );
+    })
+    .sort((a, b) => {
+      const msgsA = getCustomerChannelMessages(a, 'admin_customer');
+      const msgsB = getCustomerChannelMessages(b, 'admin_customer');
+      if (msgsA.length > 0 && msgsB.length === 0) return -1;
+      if (msgsB.length > 0 && msgsA.length === 0) return 1;
+      const lastA = msgsA[msgsA.length - 1]?.ts || Number(a.createdAt || 0);
+      const lastB = msgsB[msgsB.length - 1]?.ts || Number(b.createdAt || 0);
+      return lastB - lastA;
+    });
+
+  const selectedCustomerChatReq: RequestItem | null =
+    requests.find((r) => r.id === selectedCustomerChatReqId) ||
+    filteredCustomerChatRequests[0] ||
+    requests[0] ||
+    null;
+
+  const handleSendCustomerChatMessage = (customText?: string) => {
+    const targetReq = selectedCustomerChatReq;
+    const text = (customText ?? customerReplyText).trim();
+    if (!targetReq || !text) return;
+    if (onSendDialogueMessage) {
+      onSendDialogueMessage(targetReq, 'admin', 'إدارة خدّام DZ', text, customerChatChannel);
+    } else if (onUpdateRequest) {
+      const existing = parseDialogueMessages(targetReq.dialogueMessages);
+      const nextMsg: RequestDialogueMessage = {
+        id: `dlg_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        sender: 'admin',
+        senderName: 'إدارة خدّام DZ',
+        text,
+        ts: Date.now(),
+        ...(customerChatChannel !== 'shared' ? { channel: customerChatChannel } : {})
+      };
+      onUpdateRequest({
+        ...targetReq,
+        dialogueMessages: [...existing, nextMsg]
+      });
+    }
+    if (!customText) setCustomerReplyText('');
+    showNotice(`💬 تم إرسال رسالتك إلى الزبون (${targetReq.phone}) بنجاح ✓`);
+  };
 
   // Determine the target craftsman for the manual phone recharge
   const matchedCraftsman: CraftsmanUser | null =
@@ -895,7 +1045,8 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
       isVip: true,
       status: 'active',
       experience: '5 سنوات',
-      bio: 'حرفي معتمد وموثق من إدارة خدّام DZ'
+      bio: 'حرفي معتمد وموثق من إدارة خدّام DZ',
+      createdAt: Date.now()
     };
     onAddCraftsman(newC);
     setNewCName('');
@@ -1546,6 +1697,12 @@ https://www.facebook.com/share/1CCuf6aCuD/
           label: 'شات الحرفيين',
           count: chatThreads.length,
           icon: <MessageCircle className="w-4 h-4 shrink-0" />
+        },
+        {
+          id: 'customer_chats',
+          label: 'شات الزبائن',
+          count: activeCustomerChatsCount > 0 ? activeCustomerChatsCount : requests.length,
+          icon: <MessageSquare className="w-4 h-4 shrink-0" />
         }
       ]
     },
@@ -2288,7 +2445,8 @@ https://www.facebook.com/share/1CCuf6aCuD/
                           status: 'active',
                           points: 50,
                           experience: '6 سنوات',
-                          bio: `مسجل عبر منشور ${fbPublisherName} في فيسبوك (+50 نقطة)`
+                          bio: `مسجل عبر منشور ${fbPublisherName} في فيسبوك (+50 نقطة)`,
+                          createdAt: Date.now()
                         };
                         onAddCraftsman(realC);
                         saveCraftsmanDirectToFirestoreRest(realC);
@@ -2301,8 +2459,8 @@ https://www.facebook.com/share/1CCuf6aCuD/
                     </button>
                   </div>
 
-                  {/* Direct Quick Access to Settings, CCP, Recharges, Craftsmen & Requests */}
-                  <div className="pt-1.5 border-t border-blue-500/25 grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                  {/* Direct Quick Access to Settings, CCP, Recharges, Craftsmen, Requests & Customer Chat */}
+                  <div className="pt-1.5 border-t border-blue-500/25 grid grid-cols-2 sm:grid-cols-5 gap-1.5">
                     <button
                       type="button"
                       onClick={() => setActiveTab('settings')}
@@ -2330,6 +2488,13 @@ https://www.facebook.com/share/1CCuf6aCuD/
                       className="py-2 px-2 rounded-xl bg-purple-600 hover:bg-purple-500 text-white font-black text-[11px] flex items-center justify-center gap-1 cursor-pointer shadow-xs"
                     >
                       <span>📋 الطلبات ({requests.length})</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('customer_chats')}
+                      className="py-2 px-2 rounded-xl bg-teal-600 hover:bg-teal-500 text-white font-black text-[11px] flex items-center justify-center gap-1 cursor-pointer shadow-xs col-span-2 sm:col-span-1"
+                    >
+                      <span>💬 شات الزبائن ({requests.length})</span>
                     </button>
                   </div>
                 </div>
@@ -3146,7 +3311,7 @@ https://www.facebook.com/share/1CCuf6aCuD/
                     <span className={`text-[10px] font-black shrink-0 ${isDark ? 'text-gray-400' : 'text-gray-600'}`}>
                       اختيار سريع:
                     </span>
-                    {craftsmen.map((c) => {
+                    {sortedCraftsmenNewestFirst.slice(0, 40).map((c) => {
                       const isSelected = matchedCraftsman?.id === c.id;
                       const cPts = getCraftsmanPoints(c);
                       return (
@@ -3597,17 +3762,40 @@ https://www.facebook.com/share/1CCuf6aCuD/
           {activeTab === 'craftsmen' && (
             <div className="space-y-3">
               <div className="flex items-center justify-between gap-2 flex-wrap">
-                <div className="text-xs font-black">
-                  إدارة الحرفيين وشحن الرصيد بالهاتف ({filteredCraftsmenByPhone.length} من {craftsmen.length} حرفي):
+                <div className="space-y-0.5">
+                  <div className="text-xs font-black">
+                    إدارة الحرفيين وشحن الرصيد بالهاتف ({filteredCraftsmenByPhone.length} من {craftsmen.length} حرفي):
+                  </div>
+                  <div className={`text-[10px] font-bold flex items-center gap-1.5 ${isDark ? 'text-emerald-400' : 'text-emerald-700'}`}>
+                    <Clock className="w-3 h-3 shrink-0" />
+                    <span>
+                      مرتب آلياً حسب التاريخ والتوقيت ({craftsmenSortOrder === 'desc' ? 'الأحدث تسجيلاً أولاً' : 'الأقدم تسجيلاً أولاً'})
+                    </span>
+                  </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setShowNewCraftsmanForm(!showNewCraftsmanForm)}
-                  className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black flex items-center gap-1 cursor-pointer"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>إضافة حرفي موثق</span>
-                </button>
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <button
+                    type="button"
+                    onClick={() => setCraftsmenSortOrder((prev) => (prev === 'desc' ? 'asc' : 'desc'))}
+                    className={`px-2.5 py-1.5 rounded-xl border text-[11px] font-black flex items-center gap-1 cursor-pointer ${
+                      isDark
+                        ? 'bg-slate-800 border-slate-700 text-emerald-300 hover:bg-slate-700'
+                        : 'bg-white border-emerald-300 text-emerald-800 hover:bg-emerald-50'
+                    }`}
+                    title="تبديل اتجاه الترتيب الزمني"
+                  >
+                    <ArrowUpDown className="w-3.5 h-3.5" />
+                    <span>{craftsmenSortOrder === 'desc' ? 'الأحدث أولاً ↓' : 'الأقدم أولاً ↑'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowNewCraftsmanForm(!showNewCraftsmanForm)}
+                    className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black flex items-center gap-1 cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>إضافة حرفي موثق</span>
+                  </button>
+                </div>
               </div>
 
               {/* Search Bar by Craftsman Phone Number inside Craftsmen Tab */}
@@ -3711,10 +3899,13 @@ https://www.facebook.com/share/1CCuf6aCuD/
               )}
 
               <div className="space-y-2.5">
-                {filteredCraftsmenByPhone.map((c) => {
+                {filteredCraftsmenByPhone.slice(0, visibleAdminCraftsmenLimit).map((c, idx) => {
                   const isSuspended = c.status === 'suspended';
                   const isVip = Boolean(c.isVip);
                   const livePts = getCraftsmanPoints(c);
+                  const regTs = getCraftsmanRegistrationTs(c);
+                  const dtInfo = formatCraftsmanDateTime(regTs);
+                  const isRecent48h = regTs > 0 && nowTickTs - regTs < 48 * 3600 * 1000;
                   return (
                     <div
                       key={c.id}
@@ -3729,10 +3920,18 @@ https://www.facebook.com/share/1CCuf6aCuD/
                       <div className="flex items-start justify-between gap-2">
                         <div>
                           <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="text-[10px] px-1.5 py-0.5 rounded-md bg-slate-500/20 font-mono font-black opacity-80">
+                              #{idx + 1}
+                            </span>
                             <span className="font-black text-sm">{c.name}</span>
                             <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-600 text-white font-black">
                               {c.craft}
                             </span>
+                            {isRecent48h && (
+                              <span className="text-[10px] px-2 py-0.5 rounded-full bg-sky-600 text-white font-black">
+                                مسجل جديد ✨
+                              </span>
+                            )}
                             {isVip && (
                               <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-400 text-black font-black flex items-center gap-0.5">
                                 <Award className="w-3 h-3" />
@@ -3747,6 +3946,22 @@ https://www.facebook.com/share/1CCuf6aCuD/
                           </div>
                           <div className={`text-[11px] font-bold mt-0.5 ${isDark ? 'text-gray-300' : 'text-gray-700'}`}>
                             {c.wilaya || '16 الجزائر'} • الهاتف: <span className="font-mono font-black text-emerald-500" dir="ltr">{c.phone}</span> • التقييم: ⭐ {c.baseAvg} • الشكاوى: {c.complaints}
+                          </div>
+                          <div className={`text-[10px] font-bold mt-1 flex items-center gap-1.5 flex-wrap ${isDark ? 'text-sky-300' : 'text-sky-800'}`}>
+                            <Clock className="w-3 h-3 shrink-0" />
+                            {dtInfo ? (
+                              <>
+                                <span>التسجيل:</span>
+                                <span dir="ltr" className="font-mono font-black">
+                                  {dtInfo.dateStr} · {dtInfo.timeStr}
+                                </span>
+                                <span className="opacity-80">({dtInfo.relStr})</span>
+                              </>
+                            ) : (
+                              <span className="opacity-75">
+                                {isDemoSeedCraftsman(c) ? 'حساب نموذجي مبدئي' : 'مسجل بدون طابع زمني'}
+                              </span>
+                            )}
                           </div>
                         </div>
 
@@ -3860,6 +4075,19 @@ https://www.facebook.com/share/1CCuf6aCuD/
                     </div>
                   );
                 })}
+                {filteredCraftsmenByPhone.length > visibleAdminCraftsmenLimit && (
+                  <button
+                    type="button"
+                    onClick={() => setVisibleAdminCraftsmenLimit((prev) => prev + 60)}
+                    className={`w-full py-2.5 rounded-xl border text-xs font-black cursor-pointer transition ${
+                      isDark
+                        ? 'bg-slate-800 border-slate-700 text-emerald-400 hover:bg-slate-700'
+                        : 'bg-white border-emerald-300 text-emerald-800 hover:bg-emerald-50'
+                    }`}
+                  >
+                    عرض المزيد من الحرفيين ({filteredCraftsmenByPhone.length - visibleAdminCraftsmenLimit} متبقي) ↓
+                  </button>
+                )}
               </div>
             </div>
           )}
@@ -4066,12 +4294,298 @@ https://www.facebook.com/share/1CCuf6aCuD/
             </div>
           )}
 
+          {/* TAB 3B: DIRECT CUSTOMER CHATS */}
+          {activeTab === 'customer_chats' && (
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3 md:h-[540px]">
+              {/* Customer Requests List */}
+              <div
+                className={`rounded-xl border p-2 space-y-2 overflow-y-auto max-h-64 md:max-h-none ${
+                  isDark ? 'bg-slate-900/60 border-slate-800' : 'bg-slate-50 border-slate-200'
+                }`}
+              >
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 text-teal-500 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={customerChatSearch}
+                    onChange={(e) => setCustomerChatSearch(e.target.value)}
+                    placeholder="ابحث عن زبون بالهاتف، الطلب أو الولاية..."
+                    className={`w-full h-8 pr-8 pl-2 rounded-lg border text-[11px] font-bold outline-none ${
+                      isDark ? 'bg-slate-800 border-slate-700 text-white' : 'bg-white border-slate-300 text-black'
+                    }`}
+                  />
+                </div>
+
+                <div className={`text-[10px] font-black px-1 flex items-center justify-between ${isDark ? 'text-teal-400' : 'text-teal-700'}`}>
+                  <span>الزبائن وطلباتهم ({filteredCustomerChatRequests.length})</span>
+                  {activeCustomerChatsCount > 0 && (
+                    <span className="px-1.5 py-0.5 rounded-md bg-teal-600 text-white text-[9px]">
+                      {activeCustomerChatsCount} محادثة
+                    </span>
+                  )}
+                </div>
+
+                {filteredCustomerChatRequests.length === 0 ? (
+                  <div className="text-center py-6 text-[11px] font-bold opacity-75">
+                    لا يوجد طلبات زبائن مطابقة لبحثك
+                  </div>
+                ) : (
+                  <div className="space-y-1.5">
+                    {filteredCustomerChatRequests.slice(0, 80).map((req) => {
+                      const privMsgs = getCustomerChannelMessages(req, 'admin_customer');
+                      const sharedMsgs = getCustomerChannelMessages(req, 'shared');
+                      const lastMsg = privMsgs[privMsgs.length - 1] || sharedMsgs[sharedMsgs.length - 1];
+                      const isSelected = selectedCustomerChatReq?.id === req.id;
+                      const dt = formatCraftsmanDateTime(Number(req.createdAt || 0));
+                      return (
+                        <button
+                          key={req.id}
+                          type="button"
+                          onClick={() => setSelectedCustomerChatReqId(req.id)}
+                          className={`w-full text-right p-2.5 rounded-lg border transition cursor-pointer space-y-1 ${
+                            isSelected
+                              ? 'bg-teal-600 text-white border-teal-500 shadow-xs'
+                              : isDark
+                              ? 'bg-slate-900 border-slate-800 text-white hover:bg-slate-800'
+                              : 'bg-white border-slate-200 text-black hover:bg-slate-100'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-1">
+                            <span className="font-black text-xs truncate">{req.title || `طلب ${req.craft}`}</span>
+                            {privMsgs.length > 0 && (
+                              <span
+                                className={`text-[9px] font-black px-1.5 py-0.5 rounded-md shrink-0 ${
+                                  isSelected ? 'bg-black/25 text-white' : 'bg-teal-600 text-white'
+                                }`}
+                              >
+                                {privMsgs.length} رسالة
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[10px] opacity-90 flex items-center justify-between gap-1">
+                            <span className="truncate">
+                              {req.craft} · {req.wilaya}
+                            </span>
+                            <span dir="ltr" className="font-mono font-black shrink-0">
+                              {req.phone}
+                            </span>
+                          </div>
+                          {lastMsg ? (
+                            <div className="text-[10px] opacity-80 truncate">
+                              {lastMsg.sender === 'customer' ? '👤 الزبون: ' : '🛡️ الإدارة: '}
+                              {lastMsg.text}
+                            </div>
+                          ) : dt ? (
+                            <div className="text-[9px] opacity-70 font-mono">
+                              {dt.dateStr} · {dt.timeStr}
+                            </div>
+                          ) : null}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {/* Customer Conversation Panel */}
+              <div
+                className={`md:col-span-2 rounded-xl border flex flex-col overflow-hidden min-h-[340px] ${
+                  isDark ? 'bg-slate-900/50 border-slate-800' : 'bg-white border-slate-200'
+                }`}
+              >
+                {selectedCustomerChatReq ? (
+                  <>
+                    <div
+                      className={`p-3 border-b space-y-2 ${
+                        isDark ? 'border-slate-800 bg-slate-900/80 text-white' : 'border-slate-200 bg-slate-50 text-black'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2 flex-wrap">
+                        <div className="min-w-0">
+                          <div className="font-black text-xs flex items-center gap-1.5 flex-wrap">
+                            <span>👤 زبون: {selectedCustomerChatReq.title}</span>
+                            <span className="text-[10px] px-2 py-0.5 rounded-full bg-teal-600 text-white font-black">
+                              {selectedCustomerChatReq.craft}
+                            </span>
+                          </div>
+                          <div className="text-[11px] font-bold opacity-85 mt-0.5 flex items-center gap-2 flex-wrap">
+                            <span>{selectedCustomerChatReq.wilaya}</span>
+                            <span>•</span>
+                            <a
+                              href={`tel:${normalizePhone(selectedCustomerChatReq.phone)}`}
+                              className="font-mono font-black text-emerald-500 underline"
+                              dir="ltr"
+                            >
+                              {selectedCustomerChatReq.phone}
+                            </a>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => setCustomerChatChannel('admin_customer')}
+                            className={`px-2.5 py-1 rounded-lg text-[10px] font-black border cursor-pointer transition ${
+                              customerChatChannel === 'admin_customer'
+                                ? 'bg-teal-600 text-white border-teal-500'
+                                : isDark
+                                ? 'bg-slate-800 border-slate-700 text-slate-300'
+                                : 'bg-white border-slate-300 text-slate-700'
+                            }`}
+                          >
+                            🔒 خاص بالزبون
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setCustomerChatChannel('shared')}
+                            className={`px-2.5 py-1 rounded-lg text-[10px] font-black border cursor-pointer transition ${
+                              customerChatChannel === 'shared'
+                                ? 'bg-emerald-600 text-white border-emerald-500'
+                                : isDark
+                                ? 'bg-slate-800 border-slate-700 text-slate-300'
+                                : 'bg-white border-slate-300 text-slate-700'
+                            }`}
+                          >
+                            👥 حوار الطلب
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Quick Reply Templates for Customer */}
+                      <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+                        {[
+                          'مرحباً بك، معك إدارة خدّام DZ. تم استلام طلبك ونحن نبحث لك عن أقرب حرفي موثوق.',
+                          'هل تواصل معك الحرفي أم تحتاج أن نرسل لك حرفياً آخر من ولايتك؟',
+                          'شكراً لتواصلك معنا، تم متابعة طلبك بنجاح وفي خدمتك دائماً.'
+                        ].map((tpl, i) => (
+                          <button
+                            key={i}
+                            type="button"
+                            onClick={() => handleSendCustomerChatMessage(tpl)}
+                            className={`px-2 py-1 rounded-lg border text-[10px] font-bold whitespace-nowrap shrink-0 cursor-pointer ${
+                              isDark
+                                ? 'bg-slate-800 border-slate-700 text-teal-300 hover:bg-slate-700'
+                                : 'bg-white border-teal-200 text-teal-800 hover:bg-teal-50'
+                            }`}
+                          >
+                            ⚡ {tpl.slice(0, 34)}...
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="flex-1 overflow-y-auto p-3 space-y-2">
+                      {(() => {
+                        const msgs = getCustomerChannelMessages(selectedCustomerChatReq, customerChatChannel);
+                        if (msgs.length === 0) {
+                          return (
+                            <div className="h-full flex flex-col items-center justify-center text-center py-8 space-y-2 opacity-80">
+                              <MessageSquare className="w-8 h-8 text-teal-500 opacity-70" />
+                              <div className="text-xs font-black">
+                                {customerChatChannel === 'admin_customer'
+                                  ? 'ابدأ محادثة فردية خاصة مع هذا الزبون الآن'
+                                  : 'لا توجد رسائل في حوار الطلب المشترك بعد'}
+                              </div>
+                              <div className="text-[11px] opacity-75 max-w-xs">
+                                ستظهر رسالتك فوراً في صفحة طلبات الزبون ليتمكن من قراءتها والرد عليك مباشرة.
+                              </div>
+                            </div>
+                          );
+                        }
+                        return msgs.map((m) => {
+                          const isAdminSide = m.sender === 'admin' || m.sender === 'bot';
+                          const timeStr = new Date(m.ts).toLocaleTimeString('fr-FR', {
+                            hour: '2-digit',
+                            minute: '2-digit'
+                          });
+                          return (
+                            <div
+                              key={m.id}
+                              className={`flex flex-col ${isAdminSide ? 'items-end' : 'items-start'}`}
+                            >
+                              <span
+                                className={`text-[9px] font-bold mb-0.5 px-1 ${
+                                  isDark ? 'text-gray-300' : 'text-gray-700'
+                                }`}
+                              >
+                                {isAdminSide
+                                  ? '🛡️ الإدارة (أنت)'
+                                  : m.sender === 'craftsman'
+                                  ? `👷 ${m.senderName}`
+                                  : `👤 الزبون (${selectedCustomerChatReq.phone})`}{' '}
+                                · {timeStr}
+                              </span>
+                              <div
+                                className={`max-w-[85%] rounded-xl px-3 py-2 text-xs font-bold ${
+                                  isAdminSide
+                                    ? 'bg-teal-600 text-white rounded-tl-none'
+                                    : isDark
+                                    ? 'bg-gray-800 text-white rounded-tr-none'
+                                    : 'bg-gray-100 text-black rounded-tr-none border border-gray-300'
+                                }`}
+                              >
+                                {m.text}
+                              </div>
+                            </div>
+                          );
+                        });
+                      })()}
+                    </div>
+
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        handleSendCustomerChatMessage();
+                      }}
+                      className={`p-2.5 border-t flex gap-2 ${
+                        isDark ? 'border-slate-800' : 'border-slate-200'
+                      }`}
+                    >
+                      <input
+                        type="text"
+                        value={customerReplyText}
+                        onChange={(e) => setCustomerReplyText(e.target.value)}
+                        placeholder={
+                          customerChatChannel === 'admin_customer'
+                            ? 'اكتب رسالة خاصة للزبون...'
+                            : 'اكتب رسالة في حوار الطلب...'
+                        }
+                        className={`flex-1 h-9 px-3 rounded-xl border text-xs font-bold outline-none ${
+                          isDark ? 'bg-slate-800 border-slate-700 text-white' : 'bg-white border-slate-300 text-black'
+                        }`}
+                      />
+                      <button
+                        type="submit"
+                        className="px-4 h-9 rounded-xl bg-teal-600 hover:bg-teal-500 text-white font-black text-xs inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <Send className="w-3.5 h-3.5" />
+                        <span>إرسال</span>
+                      </button>
+                    </form>
+                  </>
+                ) : (
+                  <div className="flex-1 flex items-center justify-center text-xs font-bold opacity-75">
+                    اختر زبوناً من القائمة لبدء المحادثة
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
           {/* TAB 4: REQUESTS MANAGEMENT */}
           {activeTab === 'requests' && (
             <div className="space-y-3">
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
                 <span className="text-xs font-black">إجمالي الطلبات النشطة ({requests.length}):</span>
-                <div className="flex items-center gap-1.5">
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('customer_chats')}
+                    className="px-2.5 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-500 text-white text-[11px] font-black flex items-center gap-1 cursor-pointer"
+                  >
+                    <MessageSquare className="w-3.5 h-3.5" />
+                    <span>شات الزبائن</span>
+                  </button>
                   <button
                     type="button"
                     onClick={() => {
@@ -4231,6 +4745,24 @@ https://www.facebook.com/share/1CCuf6aCuD/
                         }`}
                       >
                         {r.priority ? 'إلغاء الاستعجال' : '⚡ تثبيت كمستعجل'}
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedCustomerChatReqId(r.id);
+                          setCustomerChatChannel('admin_customer');
+                          setActiveTab('customer_chats');
+                        }}
+                        className="px-2.5 py-1 rounded-lg bg-teal-600 hover:bg-teal-500 text-white font-black text-[10px] inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <MessageSquare className="w-3 h-3" />
+                        <span>
+                          شات مع الزبون
+                          {getCustomerChannelMessages(r, 'admin_customer').length > 0
+                            ? ` (${getCustomerChannelMessages(r, 'admin_customer').length})`
+                            : ''}
+                        </span>
                       </button>
 
                       <button

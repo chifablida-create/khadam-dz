@@ -15,13 +15,15 @@ import {
   deduplicateCraftsmenByPhone
 } from '../supabase.js';
 import { mergeDialogueMessages, serializeDialogueMessages } from '../utils/dialogueHelper';
+import {
+  isFirestoreQuotaCoolingDown,
+  activateFirestoreQuotaFailover
+} from '../firebase';
 
 const PERMANENT_VERCEL_URL = 'https://khadam-dz-2q6o.vercel.app/';
 const FIRESTORE_BASE_URL =
   'https://firestore.googleapis.com/v1/projects/charismatic-castle-z6shk/databases/ai-studio-khadamdz-e03a2bd4-f7fc-4cb5-9f70-63f2c22b676a/documents';
 const FIRESTORE_API_KEY = 'AIzaSyDIEs9pw-I8tLu31RIOza2PYu5VZ_ulGp0';
-
-let firestoreRestCooldownUntil = 0;
 
 export function hasLocalExpressBackend(): boolean {
   if (typeof window === 'undefined') return false;
@@ -174,7 +176,7 @@ export async function markRequestDeletedPermanently(id: string, reqObj?: any): P
   // Delete from Supabase demandes table
   await deleteDemandeFromSupabase(reqObj || cleanId);
 
-  if (Date.now() < firestoreRestCooldownUntil) return;
+  if (isFirestoreQuotaCoolingDown()) return;
   try {
     const docId = cleanId.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 120);
     if (!docId) return;
@@ -197,7 +199,7 @@ export async function markRequestDeletedPermanently(id: string, reqObj?: any): P
       })
     });
     if (res.status === 429 || res.status === 401 || res.status === 403) {
-      firestoreRestCooldownUntil = Date.now() + 10 * 60 * 1000;
+      activateFirestoreQuotaFailover(`rest_delete_req_${res.status}`);
     }
   } catch {
     // ignore network error
@@ -227,7 +229,7 @@ export async function markCraftsmanDeletedPermanently(id: string, craftsmanObj?:
   // Delete from Supabase artisans & points tables
   await deleteArtisanFromSupabase(craftsmanObj || cleanId);
 
-  if (Date.now() < firestoreRestCooldownUntil) return;
+  if (isFirestoreQuotaCoolingDown()) return;
   try {
     const docId = cleanId.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 120);
     if (!docId) return;
@@ -254,7 +256,7 @@ export async function markCraftsmanDeletedPermanently(id: string, craftsmanObj?:
       })
     });
     if (res.status === 429 || res.status === 401 || res.status === 403) {
-      firestoreRestCooldownUntil = Date.now() + 10 * 60 * 1000;
+      activateFirestoreQuotaFailover(`rest_delete_cr_${res.status}`);
     }
   } catch {
     // ignore network error
@@ -450,7 +452,7 @@ export async function pushRequestToFirestoreRest(req: any): Promise<void> {
   saveDemandeToSupabase(sanitized).catch(() => {});
 
   // 2. Also sync to Firebase REST if quota is available
-  if (Date.now() < firestoreRestCooldownUntil) return;
+  if (isFirestoreQuotaCoolingDown()) return;
   try {
     const docId = String(sanitized.id).trim().replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 120);
     if (!docId) return;
@@ -522,7 +524,7 @@ export async function pushRequestToFirestoreRest(req: any): Promise<void> {
         body: JSON.stringify({ fields: fieldsObj })
       });
       if (res.status === 429 || res.status === 401 || res.status === 403) {
-        firestoreRestCooldownUntil = Date.now() + 10 * 60 * 1000;
+        activateFirestoreQuotaFailover(`rest_req_phone_${res.status}`);
       }
     } else {
       const maskParams = Object.keys(fieldsObj)
@@ -537,7 +539,7 @@ export async function pushRequestToFirestoreRest(req: any): Promise<void> {
         }
       );
       if (res.status === 429 || res.status === 401 || res.status === 403) {
-        firestoreRestCooldownUntil = Date.now() + 10 * 60 * 1000;
+        activateFirestoreQuotaFailover(`rest_req_${res.status}`);
       }
     }
   } catch {
@@ -559,7 +561,7 @@ export async function pushCraftsmanToFirestoreRest(
   }
 
   // 2. Also sync to Firebase REST if quota & permissions allow
-  if (Date.now() < firestoreRestCooldownUntil) return;
+  if (isFirestoreQuotaCoolingDown()) return;
   try {
     const docId = String(c.id).trim().replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 120);
     if (!docId) return;
@@ -597,7 +599,7 @@ export async function pushCraftsmanToFirestoreRest(
       })
     });
     if (res.status === 429 || res.status === 401 || res.status === 403) {
-      firestoreRestCooldownUntil = Date.now() + 10 * 60 * 1000;
+      activateFirestoreQuotaFailover(`rest_cr_${res.status}`);
     }
   } catch {
     // ignore network error
@@ -720,76 +722,9 @@ export function useKeepAlive(options?: UseKeepAliveOptions) {
   const pushLiveBroadcast = useCallback(async () => {}, []);
 
   useEffect(() => {
-    sendHeartbeat();
-    requestWakeLock();
-
-    // Real-time instant subscription via Supabase (demandes + artisans)
-    const unsubSupabase = subscribeToSupabaseRealtime({
-      onDemandesSnapshot: (demandes) => {
-        const cleaned = cleanAndDeduplicateRequests(demandes);
-        for (const r of cleaned) {
-          if (r && r.id && !seenRequestIdsRef.current.has(String(r.id))) {
-            seenRequestIdsRef.current.add(String(r.id));
-            optionsRef.current?.onLiveRequest?.(r);
-          }
-        }
-        optionsRef.current?.onFullStateSync?.({ requests: cleaned });
-      },
-      onArtisansSnapshot: (artisans) => {
-        const validArtisans = (Array.isArray(artisans) ? artisans : []).filter(
-          (c) => c && c.id && !isCraftsmanDeleted(c)
-        );
-        for (const c of validArtisans) {
-          optionsRef.current?.onLiveCraftsman?.(c);
-        }
-        optionsRef.current?.onFullStateSync?.({ craftsmen: validArtisans });
-      },
-      onSingleDemandeChange: (demande) => {
-        if (demande && demande.id && !isFakeOrDeletedRequestItem(demande)) {
-          if (!seenRequestIdsRef.current.has(String(demande.id))) {
-            seenRequestIdsRef.current.add(String(demande.id));
-          }
-          optionsRef.current?.onLiveRequest?.(demande);
-        }
-      },
-      onSingleArtisanChange: (artisan) => {
-        if (artisan && artisan.id && !isCraftsmanDeleted(artisan)) {
-          optionsRef.current?.onLiveCraftsman?.(artisan);
-        }
-      }
-    });
-
-    const triggerBot30SecAllPhonesSync = () => {
-      requestWakeLock();
-      sendHeartbeat();
-      if (!hasLocalExpressBackend() || isBot30sSyncRunningRef.current) return;
-      isBot30sSyncRunningRef.current = true;
-      const apiBase = getKhadamApiBase();
-      fetch(`${apiBase}/api/bot/30s-sync-now`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ trigger: 'auto_30s_no_sleep' })
-      })
-        .then((r) => (r.ok ? r.json() : null))
-        .then((data) => {
-          if (data && (Array.isArray(data.requests) || Array.isArray(data.craftsmen))) {
-            optionsRef.current?.onFullStateSync?.({
-              requests: cleanAndDeduplicateRequests(data.requests || []),
-              craftsmen: deduplicateCraftsmenByPhone(
-                (data.craftsmen || []).filter((c: any) => c && !isCraftsmanDeleted(c))
-              )
-            });
-          }
-        })
-        .catch(() => {})
-        .finally(() => {
-          isBot30sSyncRunningRef.current = false;
-        });
-    };
-
-    // Connect auto-reconnecting SSE live stream when local Express backend is available
     let eventSource: EventSource | null = null;
     let sseReconnectTimer: ReturnType<typeof setTimeout> | null = null;
+    let unsubSupabase: (() => void) | null = null;
     let isDisposed = false;
 
     const connectLiveSse = () => {
@@ -838,7 +773,77 @@ export function useKeepAlive(options?: UseKeepAliveOptions) {
       }
     };
 
-    connectLiveSse();
+    const bootDelayTimer = setTimeout(() => {
+      if (isDisposed) return;
+      sendHeartbeat();
+      requestWakeLock();
+
+      // Real-time instant subscription via Supabase (demandes + artisans)
+      unsubSupabase = subscribeToSupabaseRealtime({
+        onDemandesSnapshot: (demandes) => {
+          const cleaned = cleanAndDeduplicateRequests(demandes);
+          for (const r of cleaned) {
+            if (r && r.id && !seenRequestIdsRef.current.has(String(r.id))) {
+              seenRequestIdsRef.current.add(String(r.id));
+              optionsRef.current?.onLiveRequest?.(r);
+            }
+          }
+          optionsRef.current?.onFullStateSync?.({ requests: cleaned });
+        },
+        onArtisansSnapshot: (artisans) => {
+          const validArtisans = (Array.isArray(artisans) ? artisans : []).filter(
+            (c) => c && c.id && !isCraftsmanDeleted(c)
+          );
+          for (const c of validArtisans) {
+            optionsRef.current?.onLiveCraftsman?.(c);
+          }
+          optionsRef.current?.onFullStateSync?.({ craftsmen: validArtisans });
+        },
+        onSingleDemandeChange: (demande) => {
+          if (demande && demande.id && !isFakeOrDeletedRequestItem(demande)) {
+            if (!seenRequestIdsRef.current.has(String(demande.id))) {
+              seenRequestIdsRef.current.add(String(demande.id));
+            }
+            optionsRef.current?.onLiveRequest?.(demande);
+          }
+        },
+        onSingleArtisanChange: (artisan) => {
+          if (artisan && artisan.id && !isCraftsmanDeleted(artisan)) {
+            optionsRef.current?.onLiveCraftsman?.(artisan);
+          }
+        }
+      });
+
+      connectLiveSse();
+    }, 1200);
+
+    const triggerBot30SecAllPhonesSync = () => {
+      requestWakeLock();
+      sendHeartbeat();
+      if (!hasLocalExpressBackend() || isBot30sSyncRunningRef.current) return;
+      isBot30sSyncRunningRef.current = true;
+      const apiBase = getKhadamApiBase();
+      fetch(`${apiBase}/api/bot/30s-sync-now`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ trigger: 'auto_30s_no_sleep' })
+      })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => {
+          if (data && (Array.isArray(data.requests) || Array.isArray(data.craftsmen))) {
+            optionsRef.current?.onFullStateSync?.({
+              requests: cleanAndDeduplicateRequests(data.requests || []),
+              craftsmen: deduplicateCraftsmenByPhone(
+                (data.craftsmen || []).filter((c: any) => c && !isCraftsmanDeleted(c))
+              )
+            });
+          }
+        })
+        .catch(() => {})
+        .finally(() => {
+          isBot30sSyncRunningRef.current = false;
+        });
+    };
 
     const fastInterval = setInterval(() => {
       sendHeartbeat();
@@ -861,7 +866,8 @@ export function useKeepAlive(options?: UseKeepAliveOptions) {
 
     return () => {
       isDisposed = true;
-      unsubSupabase();
+      clearTimeout(bootDelayTimer);
+      if (unsubSupabase) unsubSupabase();
       clearInterval(fastInterval);
       clearInterval(bot30sInterval);
       if (sseReconnectTimer) clearTimeout(sseReconnectTimer);
