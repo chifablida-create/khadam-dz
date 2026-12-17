@@ -2244,7 +2244,6 @@ export default function App() {
             unreadCount={unreadNotifCount}
             onOpenNotifications={() => setIsNotificationsOpen(true)}
             pendingAdminCount={pendingAdminCount}
-            onOpenPlayStore={() => setIsPlayStoreOpen(true)}
           />
 
           <TopAlertBanner

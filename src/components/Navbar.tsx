@@ -1,5 +1,5 @@
 import React, { useRef } from 'react';
-import { Moon, Sun, Coins, Bell, Smartphone, Languages } from 'lucide-react';
+import { Moon, Sun, Coins, Bell, Languages } from 'lucide-react';
 import { useLanguage } from '../utils/i18n';
 
 interface NavbarProps {
@@ -28,8 +28,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   onOpenAdminLogin,
   onNavigatePoints,
   unreadCount = 0,
-  onOpenNotifications,
-  onOpenPlayStore
+  onOpenNotifications
 }) => {
   const { isFr, toggleLang, tr } = useLanguage();
   const displayPoints = isRegisteredCraftsman ? points : 0;
@@ -214,23 +213,6 @@ export const Navbar: React.FC<NavbarProps> = ({
             <Languages className="w-3 h-3 shrink-0" />
             <span>{isFr ? 'عربي' : 'FR'}</span>
           </button>
-
-          {/* Android / Play Store AAB Modal Button */}
-          {onOpenPlayStore && (
-            <button
-              type="button"
-              onClick={onOpenPlayStore}
-              className={`px-2 h-7 rounded-xl border flex items-center justify-center gap-1 text-[10px] font-black transition cursor-pointer shrink-0 ${
-                isDark
-                  ? 'bg-emerald-950/60 border-emerald-500/60 text-emerald-300 hover:bg-emerald-900/60'
-                  : 'bg-emerald-50 border-emerald-400 text-emerald-800 hover:bg-emerald-100'
-              }`}
-              title={tr('تحميل ملف Google Play AAB الممضي (الإصدار 11)', 'Télécharger Google Play AAB signé (v11)')}
-            >
-              <Smartphone className="w-3.5 h-3.5 shrink-0" />
-              <span>AAB 11</span>
-            </button>
-          )}
 
           {/* Dark Mode Toggle */}
           <button
