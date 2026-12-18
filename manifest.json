@@ -1,21 +1,16 @@
 {
   "id": "/",
-  "name": "خدّام ديزاد - Khadam DZ",
+  "name": "خدّام ديزاد — Khadam DZ",
   "short_name": "خدّام DZ",
+  "description": "المنصة الجزائرية الأولى لربط الزبائن بأمهر الحرفيين والمهنيين عبر 58 ولاية.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "orientation": "portrait",
   "background_color": "#080a12",
   "theme_color": "#16a34a",
-  "description": "المنصة الجزائرية الأولى لربط الحرفيين وأصحاب المهن مع الزبائن عبر 58 ولاية",
-  "categories": [
-    "business",
-    "lifestyle",
-    "utilities"
-  ],
-  "lang": "ar",
+  "orientation": "portrait",
   "dir": "rtl",
+  "lang": "ar-DZ",
   "icons": [
     {
       "src": "/pwa-192x192.png?v=20261207",

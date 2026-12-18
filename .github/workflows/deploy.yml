@@ -2,7 +2,7 @@ name: 🤖 Khadam DZ — Vercel & GitHub Self-Healing Bridge Bot
 
 on:
   push:
-    branches: ["main", "master"]
+    branches: ["main", "master", "fix/supabase-shared-data"]
   schedule:
     - cron: "*/15 * * * *"
   workflow_dispatch:
@@ -36,12 +36,10 @@ jobs:
           CHANGED=0
           if [ -f index.html ]; then
             if grep -q "assets/index" index.html; then
-              echo "⚠️ Detected stale /assets/index tags in index.html — auto-healing..."
               sed -i 's|<link[^>]*assets/index[^>]*>||g; s|<script[^>]*assets/index[^>]*></script>||g' index.html
               CHANGED=1
             fi
             if ! grep -q "/src/main.tsx" index.html; then
-              echo "⚠️ Missing /src/main.tsx entry in index.html — restoring..."
               sed -i 's|</body>|<script type="module" src="/src/main.tsx"></script>\n</body>|' index.html
               CHANGED=1
             fi
@@ -54,7 +52,7 @@ jobs:
           fi
           if [ "$CHANGED" = "1" ]; then
             git config user.name "Khadam DZ Auto-Heal Bot"
-            git config user.email "bot@khadma.dz"
+            git config user.email "bot@khadmadz.com"
             git add index.html package.json || true
             git commit -m "🤖 [Auto-Heal Bot] Repair index.html & package.json for Vercel build" || true
             git push origin HEAD:main || true
@@ -67,7 +65,7 @@ jobs:
         run: |
           npm run build
           [ -f sitemap.xml ] && cp sitemap.xml dist/sitemap.xml || true
-          echo "www.khadma.dz" > dist/CNAME
+          echo "www.khadmadz.com" > dist/CNAME
           cp dist/index.html dist/404.html
           touch dist/.nojekyll
 
@@ -75,9 +73,7 @@ jobs:
         run: |
           for URL in "https://khadam-dz-qsw8.vercel.app/" "https://khadam-dz-2q6o.vercel.app/" "https://khadam-dz-adua.vercel.app/"; do
             STATUS=$(curl -s -o /dev/null -w "%{http_code}" -L --max-time 10 "$URL" || echo "000")
-            echo "🔍 Checked $URL -> HTTP $STATUS"
             if [ "$STATUS" != "200" ]; then
-              echo "⚠️ $URL returned HTTP $STATUS! Triggering self-heal wakeup..."
               curl -s -L --max-time 10 "$URL?_autoheal=$(date +%s)" > /dev/null || true
             fi
           done
