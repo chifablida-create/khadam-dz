@@ -45,8 +45,6 @@ function vercelOutputDirSyncPlugin() {
           path.resolve(__rootDir, 'dist'),
           path.resolve(cwdDir, 'dist'),
           path.resolve(initCwd, 'dist'),
-          path.resolve(__rootDir, 'api', 'dist'),
-          path.resolve(__rootDir, 'public', 'dist'),
         ]);
 
         for (const targetDist of targets) {

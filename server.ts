@@ -1297,9 +1297,36 @@ https://khadam-dz-adua.vercel.app/`;
     return digits.trim();
   };
 
-  const mergeWorkPhotosSafe = (incomingPhotos: any, existingPhotos: any): any[] | undefined => {
+  const containsPhoneTextServer = (rawText?: string | null): boolean => {
+    const txt = String(rawText || '').trim();
+    if (!txt) return false;
+    const ascii = txt
+      .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 1632))
+      .replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 1776));
+    if (/(?:0|\+?213|00213)[\s._\-()]*[234567](?:[\s._\-()]*\d){7,9}/g.test(ascii)) {
+      return true;
+    }
+    const digitsSpace = ascii.replace(/[\s._\-()+/]+/g, ' ');
+    return /(?:^|\D)(?:0?[567]\d{8}|0[234]\d{7,8}|213[567]\d{8})(?:\D|$)/.test(digitsSpace);
+  };
+
+  const mergeWorkPhotosSafe = (
+    incomingPhotos: any,
+    existingPhotos: any,
+    incomingPortTs?: number,
+    existingPortTs?: number
+  ): any[] | undefined => {
     const existingList = Array.isArray(existingPhotos) ? existingPhotos.filter((p: any) => p && p.imageUrl) : [];
     const incomingList = Array.isArray(incomingPhotos) ? incomingPhotos.filter((p: any) => p && p.imageUrl) : [];
+    // If incoming payload carries a strictly newer portfolioUpdatedAt, honor deletions (even empty [])
+    if (
+      typeof incomingPortTs === 'number' &&
+      incomingPortTs > 0 &&
+      incomingPortTs > Number(existingPortTs || 0) &&
+      Array.isArray(incomingPhotos)
+    ) {
+      return incomingList.slice(0, 3);
+    }
     // Protect existing craftsman portfolio from accidental wipe by non-portfolio sync payloads
     if (incomingList.length > 0) return incomingList.slice(0, 3);
     if (existingList.length > 0) return existingList.slice(0, 3);
@@ -1365,7 +1392,12 @@ https://khadam-dz-adua.vercel.app/`;
       if (!prev) {
         byKey.set(key, c);
       } else {
-        const preservedPhotos = mergeWorkPhotosSafe(c.workPhotos, prev.workPhotos);
+        const preservedPhotos = mergeWorkPhotosSafe(
+          c.workPhotos,
+          prev.workPhotos,
+          c.portfolioUpdatedAt,
+          prev.portfolioUpdatedAt
+        );
         const mergedMsgs = mergeServerAdminMessages(prev.adminMessages, c.adminMessages);
         const preferPrevId = demoIds.has(cid) && !demoIds.has(String(prev.id));
         const avoidStale850 =
@@ -1508,6 +1540,9 @@ https://khadam-dz-adua.vercel.app/`;
         isCustomerOwn: Boolean(r.isCustomerOwn ?? true),
         photoUrl: typeof r.photoUrl === 'string' && r.photoUrl.trim() ? r.photoUrl.trim() : '',
         photoMediaUrl: typeof r.photoMediaUrl === 'string' && r.photoMediaUrl.trim() ? r.photoMediaUrl.trim() : '',
+        ...(typeof r.photoUpdatedAt === 'number' && r.photoUpdatedAt > 0 ? { photoUpdatedAt: r.photoUpdatedAt } : {}),
+        ...(typeof r.customerAvatarUrl === 'string' && r.customerAvatarUrl.trim() ? { customerAvatarUrl: r.customerAvatarUrl.trim() } : {}),
+        ...(typeof r.customerAvatarMediaUrl === 'string' && r.customerAvatarMediaUrl.trim() ? { customerAvatarMediaUrl: r.customerAvatarMediaUrl.trim() } : {}),
         revealedByCraftsmanName: r.revealedByCraftsmanName || '',
         agreedByCraftsmanName: r.agreedByCraftsmanName || '',
         isAgreed: Boolean(r.isAgreed),
@@ -1676,6 +1711,9 @@ https://khadam-dz-adua.vercel.app/`;
                 isCustomerOwn: Boolean(row.is_customer_own ?? meta.isCustomerOwn ?? true),
                 photoUrl: typeof meta.photoUrl === 'string' && meta.photoUrl.trim() ? meta.photoUrl.trim() : '',
                 photoMediaUrl: typeof meta.photoMediaUrl === 'string' && meta.photoMediaUrl.trim() ? meta.photoMediaUrl.trim() : '',
+                ...(typeof meta.photoUpdatedAt === 'number' && meta.photoUpdatedAt > 0 ? { photoUpdatedAt: meta.photoUpdatedAt } : {}),
+                ...(typeof meta.customerAvatarUrl === 'string' && meta.customerAvatarUrl.trim() ? { customerAvatarUrl: meta.customerAvatarUrl.trim() } : {}),
+                ...(typeof meta.customerAvatarMediaUrl === 'string' && meta.customerAvatarMediaUrl.trim() ? { customerAvatarMediaUrl: meta.customerAvatarMediaUrl.trim() } : {}),
                 revealedByCraftsmanName: String(meta.revealedByCraftsmanName || ''),
                 agreedByCraftsmanName: String(meta.agreedByCraftsmanName || ''),
                 isAgreed: Boolean(meta.isAgreed),
@@ -1782,6 +1820,8 @@ https://khadam-dz-adua.vercel.app/`;
                 baseCount: typeof meta.baseCount === 'number' ? meta.baseCount : 12,
                 complaints: typeof meta.complaints === 'number' ? meta.complaints : 0,
                 workPhotos: Array.isArray(meta.workPhotos) ? meta.workPhotos.slice(0, 3) : undefined,
+                ...(typeof meta.avatarUrl === 'string' && meta.avatarUrl.trim() ? { avatarUrl: meta.avatarUrl.trim() } : {}),
+                ...(typeof meta.avatarMediaUrl === 'string' && meta.avatarMediaUrl.trim() ? { avatarMediaUrl: meta.avatarMediaUrl.trim() } : {}),
                 portfolioUpdatedAt: typeof meta.portfolioUpdatedAt === 'number' ? meta.portfolioUpdatedAt : undefined,
                 ...(adminMsgs.length > 0 ? { adminMessages: adminMsgs } : {})
               };
@@ -1797,6 +1837,7 @@ https://khadam-dz-adua.vercel.app/`;
             khadamDb.deletedCraftsmanKeys
           );
           saveKhadamDb();
+          queueAutoPhotoModerationSweep();
         }
       } else if (supaPointsMap.size > 0) {
         khadamDb.craftsmen = sanitizeServerCraftsmen(
@@ -2671,7 +2712,332 @@ https://khadam-dz-adua.vercel.app/`;
     // ignore mkdir error
   }
 
-  app.post('/api/khadam-dz/media/upload', (req, res) => {
+  const checkedSafePhotoSignatures = new Set<string>();
+  let isBackgroundPhotoModerationRunning = false;
+  let lastAutoPhotoSweepAt = 0;
+  let geminiModerationAuthCooldownUntil = 0;
+  let hasLoggedGeminiAuthIssue = false;
+
+  const isGeminiAuthError = (err: unknown): boolean => {
+    const status = Number((err as any)?.status || (err as any)?.statusCode || 0);
+    const msg = String((err as any)?.message || err || '');
+    return (
+      status === 401 ||
+      status === 403 ||
+      /\b(401|403|UNAUTHENTICATED|ACCOUNT_STATE_INVALID|PERMISSION_DENIED)\b/i.test(msg)
+    );
+  };
+
+  const getPhotoSignatureServer = (src?: string): string => {
+    const clean = String(src || '').trim();
+    if (!clean) return '';
+    return `${clean.length}:${clean.slice(0, 72)}:${clean.slice(-48)}`;
+  };
+
+  const resolveImageDataForVision = async (
+    imageSource: string
+  ): Promise<{ mimeType: string; base64Data: string } | null> => {
+    const src = String(imageSource || '').trim();
+    if (!src) return null;
+
+    const dataMatch = src.match(/^data:image\/(jpeg|jpg|png|webp);base64,([A-Za-z0-9+/=]+)$/i);
+    if (dataMatch) {
+      const sub = dataMatch[1].toLowerCase() === 'jpg' ? 'jpeg' : dataMatch[1].toLowerCase();
+      return { mimeType: `image/${sub}`, base64Data: dataMatch[2] };
+    }
+
+    if (src.startsWith('/api/khadam-dz/media/')) {
+      const fileName = src.replace('/api/khadam-dz/media/', '').split('?')[0].trim();
+      if (/^[a-zA-Z0-9_-]+\.(jpg|jpeg|png|webp)$/i.test(fileName)) {
+        const fullPath = path.join(KHADAM_MEDIA_DIR, fileName);
+        if (fs.existsSync(fullPath)) {
+          const ext = fileName.split('.').pop()?.toLowerCase() || 'jpg';
+          const mimeType = ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg';
+          return { mimeType, base64Data: fs.readFileSync(fullPath).toString('base64') };
+        }
+      }
+    }
+
+    if (src.startsWith('https://') || src.startsWith('http://')) {
+      try {
+        const resp = await fetchWithTimeout(src, {}, 8000);
+        if (resp.ok) {
+          const ab = await resp.arrayBuffer();
+          const cType = resp.headers.get('content-type') || 'image/jpeg';
+          const mimeType = cType.includes('png') ? 'image/png' : cType.includes('webp') ? 'image/webp' : 'image/jpeg';
+          return { mimeType, base64Data: Buffer.from(ab).toString('base64') };
+        }
+      } catch {
+        return null;
+      }
+    }
+
+    return null;
+  };
+
+  const inspectImageForContactInfo = async (
+    imageSource: string,
+    opts?: { skipCache?: boolean }
+  ): Promise<{ hasPhoneNumber: boolean; detectedValue: string; reasonAr: string; checked: boolean }> => {
+    const sig = getPhotoSignatureServer(imageSource);
+    if (!opts?.skipCache && sig && checkedSafePhotoSignatures.has(sig)) {
+      return { hasPhoneNumber: false, detectedValue: '', reasonAr: '', checked: true };
+    }
+
+    const apiKey = process.env.GEMINI_API_KEY;
+    if (!apiKey || (!opts?.skipCache && Date.now() < geminiModerationAuthCooldownUntil)) {
+      return { hasPhoneNumber: false, detectedValue: '', reasonAr: '', checked: false };
+    }
+
+    const resolved = await resolveImageDataForVision(imageSource);
+    if (!resolved) {
+      return { hasPhoneNumber: false, detectedValue: '', reasonAr: '', checked: false };
+    }
+
+    try {
+      const ai = new GoogleGenAI({
+        apiKey,
+        httpOptions: { headers: { 'User-Agent': 'aistudio-build' } }
+      });
+
+      const interaction = await ai.interactions.create({
+        model: 'gemini-4-hydrogen',
+        store: false,
+        generation_config: { thinking_level: 'low' },
+        response_format: {
+          type: 'text',
+          mime_type: 'application/json',
+          schema: {
+            type: 'object',
+            properties: {
+              hasPhoneNumber: {
+                type: 'boolean',
+                description:
+                  'True ONLY if the image visibly contains a telephone/mobile/WhatsApp/Viber number (8-12 digits, e.g. 05/06/07/+213/02/03/04) written as text, overlay, watermark, banner, vehicle text, or business sign.'
+              },
+              detectedValue: {
+                type: 'string',
+                description: 'The exact phone number or contact string detected, or empty string if none.'
+              },
+              reasonAr: {
+                type: 'string',
+                description: 'Short Arabic reason explaining the rejection if hasPhoneNumber is true, or empty string.'
+              }
+            },
+            required: ['hasPhoneNumber', 'detectedValue', 'reasonAr']
+          }
+        },
+        input: [
+          {
+            type: 'image',
+            mime_type: resolved.mimeType,
+            data: resolved.base64Data
+          },
+          {
+            type: 'text',
+            text: `افحص هذه الصورة بدقة كاملة (النصوص المضافة، العلامات المائية، الأرقام المكتوبة فوق الصورة أو على المعدات أو اللافتات أو الورق أو السيارات).
+هل تحتوي الصورة على رقم هاتف (مثل أرقام الهاتف الجزائرية 05 / 06 / 07 أو 02 / 03 / 04 أو +213 أو 00213 سواء كانت متصلة مثل 0776362252 أو مفصولة بمسافات أو نقاط أو شرطة أو بالأرقام العربية ٠٧... أو رقم واتساب/فايبر)؟
+تنبيه: لا تعتبر قياسات البناء العادية (مثل 120cm أو 24°C أو 220V أو رقم الموديل) رقم هاتف، بل أرجع hasPhoneNumber = true فقط إذا وُجد رقم هاتف واضح أو رقم تواصل من 8 إلى 12 رقماً.`
+          }
+        ]
+      });
+
+      const rawJson = interaction.output_text?.trim() || '{}';
+      const parsed = JSON.parse(rawJson);
+      const flagged = Boolean(parsed?.hasPhoneNumber);
+      if (!flagged && sig) {
+        checkedSafePhotoSignatures.add(sig);
+      }
+      hasLoggedGeminiAuthIssue = false;
+      geminiModerationAuthCooldownUntil = 0;
+      return {
+        hasPhoneNumber: flagged,
+        detectedValue: String(parsed?.detectedValue || '').trim(),
+        reasonAr:
+          String(parsed?.reasonAr || '').trim() ||
+          (flagged ? '⛔ مرفوض: تم اكتشاف رقم هاتف داخل الصورة!' : ''),
+        checked: true
+      };
+    } catch (err) {
+      if (isGeminiAuthError(err)) {
+        geminiModerationAuthCooldownUntil = Date.now() + 30 * 60 * 1000;
+        if (!hasLoggedGeminiAuthIssue) {
+          hasLoggedGeminiAuthIssue = true;
+          console.info(
+            '[Media Moderation] Gemini Vision moderation paused for 30m: API key returned 401/403 (check GEMINI_API_KEY / bound service account).'
+          );
+        }
+        return { hasPhoneNumber: false, detectedValue: '', reasonAr: '', checked: false };
+      }
+      console.warn('[Media Moderation] Vision check skipped due to error:', (err as any)?.message || err);
+      return { hasPhoneNumber: false, detectedValue: '', reasonAr: '', checked: false };
+    }
+  };
+
+  const moderateAllPhotosOnServer = async (opts?: { forceRescan?: boolean }) => {
+    let scannedCount = 0;
+    let deletedCount = 0;
+    const deletedDetails: Array<{ targetType: 'craftsman' | 'request'; id: string; name: string; slotIndex?: number; detectedValue?: string }> = [];
+
+    for (let i = 0; i < khadamDb.craftsmen.length; i++) {
+      const c = khadamDb.craftsmen[i];
+      if (!c || !Array.isArray(c.workPhotos) || c.workPhotos.length === 0) continue;
+
+      const keptPhotos: any[] = [];
+      let changed = false;
+
+      for (const wp of c.workPhotos) {
+        if (!wp || (!wp.imageUrl && !wp.mediaUrl)) continue;
+        scannedCount++;
+
+        if (containsPhoneTextServer(wp.caption)) {
+          changed = true;
+          deletedCount++;
+          deletedDetails.push({
+            targetType: 'craftsman',
+            id: String(c.id),
+            name: String(c.name || ''),
+            slotIndex: Number(wp.slotIndex),
+            detectedValue: 'رقم في التعليق'
+          });
+          continue;
+        }
+
+        const mod = await inspectImageForContactInfo(wp.imageUrl || wp.mediaUrl, {
+          skipCache: Boolean(opts?.forceRescan)
+        });
+        if (mod.hasPhoneNumber) {
+          changed = true;
+          deletedCount++;
+          deletedDetails.push({
+            targetType: 'craftsman',
+            id: String(c.id),
+            name: String(c.name || ''),
+            slotIndex: Number(wp.slotIndex),
+            detectedValue: mod.detectedValue || 'رقم هاتف داخل الصورة'
+          });
+          if (typeof wp.mediaUrl === 'string' && wp.mediaUrl.startsWith('/api/khadam-dz/media/')) {
+            const fname = wp.mediaUrl.replace('/api/khadam-dz/media/', '').split('?')[0].trim();
+            if (/^[a-zA-Z0-9_-]+\.(jpg|jpeg|png|webp)$/i.test(fname)) {
+              try {
+                const fp = path.join(KHADAM_MEDIA_DIR, fname);
+                if (fs.existsSync(fp)) fs.unlinkSync(fp);
+              } catch {
+                // ignore unlink error
+              }
+            }
+          }
+          continue;
+        }
+        keptPhotos.push(wp);
+      }
+
+      if (changed) {
+        const nowTs = Date.now();
+        const updatedCraftsman = {
+          ...c,
+          workPhotos: keptPhotos,
+          portfolioUpdatedAt: nowTs,
+          updatedAt: nowTs
+        };
+        khadamDb.craftsmen[i] = updatedCraftsman;
+        saveKhadamDb();
+        broadcastSSE('craftsman_updated', updatedCraftsman);
+        await pushCraftsmanToSupabaseServer(updatedCraftsman);
+      }
+    }
+
+    for (let i = 0; i < khadamDb.requests.length; i++) {
+      const r = khadamDb.requests[i];
+      if (!r || (!r.photoUrl && !r.photoMediaUrl)) continue;
+      scannedCount++;
+      const mod = await inspectImageForContactInfo(r.photoUrl || r.photoMediaUrl, {
+        skipCache: Boolean(opts?.forceRescan)
+      });
+      if (mod.hasPhoneNumber) {
+        deletedCount++;
+        deletedDetails.push({
+          targetType: 'request',
+          id: String(r.id),
+          name: String(r.title || ''),
+          detectedValue: mod.detectedValue || 'رقم هاتف داخل الصورة'
+        });
+        const cleanedReq = {
+          ...r,
+          photoUrl: '',
+          photoMediaUrl: ''
+        };
+        khadamDb.requests[i] = cleanedReq;
+        saveKhadamDb();
+        broadcastSSE('new_request', cleanedReq);
+        await pushRequestToSupabaseFromServer(cleanedReq);
+      }
+    }
+
+    return {
+      scannedCount,
+      deletedCount,
+      deletedDetails,
+      authUnavailable: Date.now() < geminiModerationAuthCooldownUntil
+    };
+  };
+
+  const queueAutoPhotoModerationSweep = () => {
+    const now = Date.now();
+    if (isBackgroundPhotoModerationRunning || now - lastAutoPhotoSweepAt < 90 * 1000) return;
+    if (!process.env.GEMINI_API_KEY || now < geminiModerationAuthCooldownUntil) return;
+    isBackgroundPhotoModerationRunning = true;
+    lastAutoPhotoSweepAt = now;
+    moderateAllPhotosOnServer({ forceRescan: false })
+      .then((res) => {
+        if (res.deletedCount > 0) {
+          console.log(
+            `[Media Moderation] Automatically deleted ${res.deletedCount} photo(s) containing phone numbers:`,
+            res.deletedDetails
+          );
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        isBackgroundPhotoModerationRunning = false;
+      });
+  };
+
+  app.post('/api/khadam-dz/media/inspect', async (req, res) => {
+    const imageSrc = String(req.body?.imageSrc || req.body?.dataUrl || '').trim();
+    if (!imageSrc) {
+      return res.status(400).json({ success: false, error: 'يرجى إرسال الصورة للفحص' });
+    }
+    const mod = await inspectImageForContactInfo(imageSrc, { skipCache: Boolean(req.body?.force) });
+    return res.json({
+      success: true,
+      allowed: !mod.hasPhoneNumber,
+      ...mod
+    });
+  });
+
+  app.post('/api/khadam-dz/admin/scan-phone-photos', async (req, res) => {
+    try {
+      const forceRescan = Boolean(req.body?.forceRescan ?? true);
+      if (forceRescan) {
+        geminiModerationAuthCooldownUntil = 0;
+        hasLoggedGeminiAuthIssue = false;
+      }
+      const result = await moderateAllPhotosOnServer({
+        forceRescan
+      });
+      return res.json({
+        success: true,
+        ...result,
+        craftsmen: khadamDb.craftsmen,
+        requests: khadamDb.requests
+      });
+    } catch {
+      return res.status(500).json({ success: false, error: 'تعذر إتمام فحص الصور حالياً' });
+    }
+  });
+
+  app.post('/api/khadam-dz/media/upload', async (req, res) => {
     try {
       const rawDataUrl = String(req.body?.dataUrl || '').trim();
       const match = rawDataUrl.match(/^data:image\/(jpeg|jpg|png|webp);base64,([A-Za-z0-9+/=]+)$/i);
@@ -2683,6 +3049,19 @@ https://khadam-dz-adua.vercel.app/`;
       if (buffer.length > 2 * 1024 * 1024) {
         return res.status(400).json({ success: false, error: 'حجم الصورة يتجاوز الحد المسموح (2MB)' });
       }
+
+      const mod = await inspectImageForContactInfo(rawDataUrl);
+      if (mod.hasPhoneNumber) {
+        const hint = mod.detectedValue ? ` (${mod.detectedValue})` : '';
+        return res.status(422).json({
+          success: false,
+          rejectedReason: 'phone_in_image',
+          hasPhoneNumber: true,
+          detectedValue: mod.detectedValue,
+          error: `⛔ مرفوض: هذه الصورة تحتوي على رقم هاتف${hint}! يُمنع نشر صور بها أرقام هواتف أو وسائل تواصل وسيتم حذفها.`
+        });
+      }
+
       const fileId = `kdz_img_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
       const fileName = `${fileId}.${ext}`;
       fs.writeFileSync(path.join(KHADAM_MEDIA_DIR, fileName), buffer);
@@ -2727,6 +3106,12 @@ https://khadam-dz-adua.vercel.app/`;
         isVip: Boolean(craftsman.isVip),
         ...(Array.isArray(craftsman.workPhotos)
           ? { workPhotos: craftsman.workPhotos.slice(0, 3) }
+          : {}),
+        ...(typeof craftsman.avatarUrl === 'string' && craftsman.avatarUrl.trim()
+          ? { avatarUrl: craftsman.avatarUrl.trim() }
+          : {}),
+        ...(typeof craftsman.avatarMediaUrl === 'string' && craftsman.avatarMediaUrl.trim()
+          ? { avatarMediaUrl: craftsman.avatarMediaUrl.trim() }
           : {}),
         ...(mergedAdminMsgs.length > 0 ? { adminMessages: mergedAdminMsgs } : {}),
         ...(typeof craftsman.portfolioUpdatedAt === 'number'
@@ -2784,14 +3169,15 @@ https://khadam-dz-adua.vercel.app/`;
     }
   };
 
-  // Owner-locked Craftsman Portfolio API: ONLY the owning craftsman (verified by craftsmanId + phone) can add, replace, or delete work photos
+  // Owner-locked Craftsman Portfolio API (+ Admin Moderation Delete for violating phone-in-photo entries)
   app.post('/api/khadam-dz/portfolio', async (req, res) => {
-    const { craftsmanId, ownerPhone, action, slotIndex, photo } = req.body || {};
+    const { craftsmanId, ownerPhone, action, slotIndex, photo, adminOverride } = req.body || {};
     const cid = String(craftsmanId || '').trim();
     const normOwnerPhone = normalizePhoneServer(ownerPhone);
     const slotNum = Number(slotIndex);
+    const isAdminModerationDelete = Boolean(adminOverride) && action === 'delete';
 
-    if (!cid || normOwnerPhone.length < 8 || ![1, 2, 3].includes(slotNum)) {
+    if (!cid || (!isAdminModerationDelete && normOwnerPhone.length < 8) || ![1, 2, 3].includes(slotNum)) {
       return res.status(400).json({ success: false, error: 'بيانات المعرض أو رقم الهاتف غير مكتملة' });
     }
 
@@ -2806,8 +3192,8 @@ https://khadam-dz-adua.vercel.app/`;
     const existingCraftsman = khadamDb.craftsmen[existingIdx];
     const registeredPhone = normalizePhoneServer(existingCraftsman.phone);
 
-    // Strict ownership lock: NEVER allow delete/replace/edit by anyone else
-    if (registeredPhone.length >= 8 && registeredPhone !== normOwnerPhone) {
+    // Strict ownership lock for craftsman edits; only adminOverride delete can remove violating images
+    if (!isAdminModerationDelete && registeredPhone.length >= 8 && registeredPhone !== normOwnerPhone) {
       return res.status(403).json({
         success: false,
         error: '⛔ مرفوض: الصور محمية ولا يمكن تعديلها أو استبدالها أو حذفها إلا من طرف الحرفي صاحب الحساب.'
@@ -2828,6 +3214,24 @@ https://khadam-dz-adua.vercel.app/`;
       const caption = String(photo?.caption || '').trim().slice(0, 240);
       if (!imageUrl) {
         return res.status(400).json({ success: false, error: 'يرجى إرفاق الصورة أولاً' });
+      }
+      if (containsPhoneTextServer(caption)) {
+        return res.status(422).json({
+          success: false,
+          rejectedReason: 'phone_in_caption',
+          error: '⛔ مرفوض: يمنع كتابة رقم هاتف في تعليق الصورة!'
+        });
+      }
+      const mod = await inspectImageForContactInfo(imageUrl);
+      if (mod.hasPhoneNumber) {
+        const hint = mod.detectedValue ? ` (${mod.detectedValue})` : '';
+        return res.status(422).json({
+          success: false,
+          rejectedReason: 'phone_in_image',
+          hasPhoneNumber: true,
+          detectedValue: mod.detectedValue,
+          error: `⛔ مرفوض: هذه الصورة تحتوي على رقم هاتف${hint}! لا يتم قبول الصور التي فيها أرقام ويجب حذفها.`
+        });
       }
       const nextSlotObj = {
         id: String(photo?.id || `wp_${cid}_slot_${slotNum}`),
@@ -2896,8 +3300,13 @@ https://khadam-dz-adua.vercel.app/`;
           (normPhone.length >= 8 && normalizePhoneServer(c.phone) === normPhone)
       );
       const existingCraftsman = existingIdx !== -1 ? khadamDb.craftsmen[existingIdx] : null;
-      // Preserve existing craftsman workPhotos & merge adminMessages cleanly
-      const preservedPhotos = mergeWorkPhotosSafe(incoming.workPhotos, existingCraftsman?.workPhotos);
+      // Preserve existing craftsman workPhotos & honor newer deletions cleanly
+      const preservedPhotos = mergeWorkPhotosSafe(
+        incoming.workPhotos,
+        existingCraftsman?.workPhotos,
+        Number(incoming.portfolioUpdatedAt || 0),
+        Number(existingCraftsman?.portfolioUpdatedAt || 0)
+      );
       const mergedMsgs = mergeServerAdminMessages(existingCraftsman?.adminMessages, incoming.adminMessages);
       const stampedCraftsman = {
         ...(existingCraftsman || {}),

@@ -39,7 +39,8 @@ import {
   Video,
   MessageSquare,
   Clock,
-  ArrowUpDown
+  ArrowUpDown,
+  Camera
 } from 'lucide-react';
 import {
   PendingRecharge,
@@ -53,6 +54,7 @@ import {
   RequestDialogueMessage
 } from '../../types';
 import { CRAFTS_LIST, WILAYAS_DZ, formatRelativeTime } from '../../data/constants';
+import { resolveSafeImageSrc } from '../../utils/imageCompressor';
 import {
   saveDemandeToSupabase,
   saveArtisanToSupabase,
@@ -259,6 +261,12 @@ interface AdminDashboardModalProps {
     text: string,
     channel?: DialogueChannel
   ) => void;
+  onDeleteCraftsmanWorkPhoto?: (craftsmanId: string, slotIndex: 1 | 2 | 3) => Promise<boolean> | boolean;
+  onScanAndDeletePhonePhotos?: () => Promise<{
+    scannedCount: number;
+    deletedCount: number;
+    deletedDetails: Array<{ targetType: string; id: string; name: string; slotIndex?: number; detectedValue?: string }>;
+  }>;
   isDark: boolean;
 }
 
@@ -305,12 +313,16 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
   revealedSet,
   onUpdateRequest,
   onSendDialogueMessage,
+  onDeleteCraftsmanWorkPhoto,
+  onScanAndDeletePhonePhotos,
   isDark
 }) => {
   const [localForceOpen, setLocalForceOpen] = useState<boolean>(false);
   const [activeTab, setActiveTab] = useState<'bot' | 'fb_bot' | 'connections' | 'recharges' | 'craftsmen' | 'chats' | 'customer_chats' | 'requests' | 'complaints' | 'settings'>('connections');
   const [craftsmenSortOrder, setCraftsmenSortOrder] = useState<'desc' | 'asc'>('desc');
   const [visibleAdminCraftsmenLimit, setVisibleAdminCraftsmenLimit] = useState<number>(60);
+  const [isScanningPhonePhotos, setIsScanningPhonePhotos] = useState<boolean>(false);
+  const [deletingPhotoKey, setDeletingPhotoKey] = useState<string | null>(null);
   const [customerChatSearch, setCustomerChatSearch] = useState<string>('');
   const [selectedCustomerChatReqId, setSelectedCustomerChatReqId] = useState<string>(requests[0]?.id || '');
   const [customerChatChannel, setCustomerChatChannel] = useState<'admin_customer' | 'shared'>('admin_customer');
@@ -3787,6 +3799,32 @@ https://www.facebook.com/share/1CCuf6aCuD/
                     <ArrowUpDown className="w-3.5 h-3.5" />
                     <span>{craftsmenSortOrder === 'desc' ? 'الأحدث أولاً ↓' : 'الأقدم أولاً ↑'}</span>
                   </button>
+                  {onScanAndDeletePhonePhotos && (
+                    <button
+                      type="button"
+                      disabled={isScanningPhonePhotos}
+                      onClick={async () => {
+                        setIsScanningPhonePhotos(true);
+                        try {
+                          const res = await onScanAndDeletePhonePhotos();
+                          if (res.deletedCount > 0) {
+                            showNotice(
+                              `🛡️ تم فحص ${res.scannedCount} صورة وحذف ${res.deletedCount} صورة تحتوي على أرقام هواتف نهائياً!`
+                            );
+                          } else {
+                            showNotice(`✓ تم فحص ${res.scannedCount} صورة — لا توجد صور تحتوي على أرقام هواتف.`);
+                          }
+                        } finally {
+                          setIsScanningPhonePhotos(false);
+                        }
+                      }}
+                      className="px-2.5 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-[11px] font-black flex items-center gap-1 cursor-pointer"
+                      title="فحص جميع الصور وحذف أي صورة تحتوي على رقم هاتف بالذكاء الاصطناعي"
+                    >
+                      <Camera className={`w-3.5 h-3.5 ${isScanningPhonePhotos ? 'animate-pulse' : ''}`} />
+                      <span>{isScanningPhonePhotos ? 'جارٍ فحص الصور...' : 'فحص وحذف صور الأرقام'}</span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => setShowNewCraftsmanForm(!showNewCraftsmanForm)}
@@ -4072,6 +4110,65 @@ https://www.facebook.com/share/1CCuf6aCuD/
                           <span>حذف</span>
                         </button>
                       </div>
+
+                      {/* Admin Work Photos Inspection & Delete Strip */}
+                      {Array.isArray(c.workPhotos) && c.workPhotos.length > 0 && (() => {
+                        const validPhotos = c.workPhotos.filter((wp) =>
+                          Boolean(resolveSafeImageSrc(wp?.imageUrl, wp?.mediaUrl))
+                        );
+                        if (validPhotos.length === 0) return null;
+                        return (
+                          <div
+                            className={`pt-2 border-t space-y-1.5 ${
+                              isDark ? 'border-gray-700/70' : 'border-gray-200'
+                            }`}
+                          >
+                            <div className="text-[10px] font-black flex items-center gap-1 text-emerald-500">
+                              <Camera className="w-3 h-3" />
+                              <span>صور أعمال الحرفي ({validPhotos.length}) — تحذف فوراً إذا وجدت بها رقم هاتف:</span>
+                            </div>
+                            <div className="grid grid-cols-3 gap-2">
+                              {validPhotos.map((wp) => {
+                                const imgSrc = resolveSafeImageSrc(wp.imageUrl, wp.mediaUrl);
+                                const pKey = `${c.id}_${wp.slotIndex}`;
+                                return (
+                                  <div
+                                    key={wp.id || pKey}
+                                    className={`rounded-xl border overflow-hidden flex flex-col ${
+                                      isDark ? 'bg-gray-900 border-gray-700' : 'bg-white border-gray-200'
+                                    }`}
+                                  >
+                                    <img
+                                      src={imgSrc}
+                                      alt={wp.caption || c.name}
+                                      className="w-full h-20 object-cover bg-black/10"
+                                    />
+                                    {onDeleteCraftsmanWorkPhoto && (
+                                      <button
+                                        type="button"
+                                        disabled={deletingPhotoKey === pKey}
+                                        onClick={async () => {
+                                          setDeletingPhotoKey(pKey);
+                                          try {
+                                            await onDeleteCraftsmanWorkPhoto(c.id, wp.slotIndex);
+                                            showNotice(`🗑️ تم حذف الصورة #${wp.slotIndex} للحرفي ${c.name}`);
+                                          } finally {
+                                            setDeletingPhotoKey(null);
+                                          }
+                                        }}
+                                        className="w-full py-1 px-1.5 bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white text-[10px] font-black flex items-center justify-center gap-1 cursor-pointer"
+                                      >
+                                        <Trash2 className="w-3 h-3" />
+                                        <span>{deletingPhotoKey === pKey ? 'جاري...' : 'حذف الصورة'}</span>
+                                      </button>
+                                    )}
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        );
+                      })()}
                     </div>
                   );
                 })}

@@ -1,9 +1,11 @@
 import React, { useState } from 'react';
-import { Phone, MessageSquare, CheckCircle2, Clock, Star, AlertTriangle, MapPin, Plus, Calendar, Download, Award, Send, ShieldAlert, Camera, ZoomIn, X, Lock } from 'lucide-react';
+import { Phone, MessageSquare, CheckCircle2, Clock, Star, AlertTriangle, MapPin, Plus, Calendar, Download, Award, Send, ShieldAlert, Camera, ZoomIn, X, Lock, ClipboardList, Trash2, RefreshCw } from 'lucide-react';
 import { DialogueChannel, RequestItem, RatingItem } from '../types';
-import { getCraftIcon, formatRelativeTime } from '../data/constants';
+import { formatRelativeTime } from '../data/constants';
 import { getMessageChannel, parseDialogueMessages } from '../utils/dialogueHelper';
-import { resolveSafeImageSrc } from '../utils/imageCompressor';
+import { resolveSafeImageSrc, uploadKhadamImage } from '../utils/imageCompressor';
+import { RealAvatar } from './RealAvatar';
+import { getRealCraftsmanAvatar, getRealCustomerAvatar } from '../utils/avatarResolver';
 import { useLanguage, translateCraft, translateWilaya } from '../utils/i18n';
 import {
   resolveAgreementScheduledTimestamp,
@@ -18,8 +20,15 @@ interface OrdersViewProps {
   craftsmanName?: string;
   requests: RequestItem[];
   revealedSet: Set<string>;
+  myCustomerRequestIds?: string[];
   ratings: RatingItem[];
   onOpenCreateModal: () => void;
+  onSwitchToCustomerMode?: () => void;
+  onUpdateRequestPhoto?: (
+    requestId: string,
+    action: 'save' | 'delete',
+    payload?: { photoUrl?: string; photoMediaUrl?: string }
+  ) => Promise<boolean> | boolean;
   onOpenRatingModal: (req: RequestItem) => void;
   onOpenComplaintModal: (req: RequestItem) => void;
   onToggleCompleteOrder: (reqId: string) => void;
@@ -41,8 +50,11 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
   craftsmanName = '',
   requests,
   revealedSet,
+  myCustomerRequestIds = [],
   ratings,
   onOpenCreateModal,
+  onSwitchToCustomerMode,
+  onUpdateRequestPhoto,
   onOpenRatingModal,
   onOpenComplaintModal,
   onToggleCompleteOrder,
@@ -58,10 +70,14 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
   const [openPrivateOrderId, setOpenPrivateOrderId] = useState<string | null>(null);
   const [orderReplyDrafts, setOrderReplyDrafts] = useState<Record<string, string>>({});
   const [privateReplyDrafts, setPrivateReplyDrafts] = useState<Record<string, string>>({});
+  const [photoBusyOrderId, setPhotoBusyOrderId] = useState<string | null>(null);
+  const [photoErrorMsg, setPhotoErrorMsg] = useState<string | null>(null);
   const [lightboxItem, setLightboxItem] = useState<{ src: string; caption?: string } | null>(null);
 
   const userOrders = userMode === 'craftsman'
     ? requests.filter((r) => revealedSet.has(r.id))
+    : myCustomerRequestIds.length > 0
+    ? requests.filter((r) => myCustomerRequestIds.includes(r.id))
     : requests.filter((r) => Boolean(r.isCustomerOwn));
 
   const filteredOrders = userOrders
@@ -147,7 +163,9 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
         <div className={`p-8 rounded-2xl border text-center space-y-3 ${
           isDark ? 'bg-gray-900 border-gray-800 text-white' : 'bg-white border-gray-300 text-black shadow-xs'
         }`}>
-          <div className="text-3xl">📋</div>
+          <div className="w-12 h-12 mx-auto rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
+            <ClipboardList className="w-6 h-6" />
+          </div>
           <div className="font-black text-sm">
             {userMode === 'craftsman'
               ? tr('لم تقم بكشف أي رقم زبون بعد', 'Aucun numéro client débloqué')
@@ -164,15 +182,25 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                   'Publiez votre demande pour alerter les artisans de votre wilaya.'
                 )}
           </p>
-          {userMode === 'customer' && (
+          {userMode === 'customer' ? (
             <button
               type="button"
               onClick={onOpenCreateModal}
-              className="px-4 py-2 rounded-xl bg-emerald-600 text-white font-black text-xs inline-flex items-center gap-1 shadow-xs hover:bg-emerald-700"
+              className="px-4 py-2 rounded-xl bg-emerald-600 text-white font-black text-xs inline-flex items-center gap-1 shadow-xs hover:bg-emerald-700 cursor-pointer"
             >
               <Plus className="w-4 h-4" />
               <span>{tr('نشر طلب جديد الآن', 'Publier une demande')}</span>
             </button>
+          ) : (
+            onSwitchToCustomerMode && (
+              <button
+                type="button"
+                onClick={onSwitchToCustomerMode}
+                className="px-4 py-2 rounded-xl bg-sky-600 text-white font-black text-xs inline-flex items-center gap-1 shadow-xs hover:bg-sky-700 cursor-pointer"
+              >
+                <span>{tr('التبديل إلى وضع الزبون لعرض طلباتي', 'Passer en mode client (mes demandes)')}</span>
+              </button>
+            )
           )}
         </div>
       ) : (
@@ -181,7 +209,6 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
             const isCompleted = order.status === 'completed';
             const isAgreed = Boolean(order.isAgreed || order.agreedByCraftsmanName || order.status === 'in_progress');
             const activeCraftsmanName = (order.agreedByCraftsmanName || order.revealedByCraftsmanName || '').trim();
-            const icon = getCraftIcon(order.craft);
             const cleanPhone = order.phone.replace(/\s+/g, '');
             const existingRating = ratings.find((rt) => rt.requestId === order.id);
 
@@ -193,9 +220,14 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                 } ${isCompleted ? 'opacity-90' : ''}`}
               >
                 {/* Header row */}
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <span className="text-xl">{icon}</span>
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5">
+                    <RealAvatar
+                      src={userMode === 'customer' ? getRealCraftsmanAvatar(order.craft) : getRealCustomerAvatar(order.customerAvatarUrl, order.customerAvatarMediaUrl)}
+                      alt={order.title}
+                      fallbackType={userMode === 'customer' ? 'craftsman' : 'customer'}
+                      className="w-10 h-10 rounded-full object-cover ring-2 ring-emerald-500/30 shrink-0"
+                    />
                     <div>
                       <div className={`font-black text-sm ${isDark ? 'text-white' : 'text-black'}`}>
                         {order.title}
@@ -312,33 +344,91 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                 {/* Optional Customer Problem Photo */}
                 {(() => {
                   const orderPhotoSrc = resolveSafeImageSrc(order.photoUrl, order.photoMediaUrl);
-                  if (!orderPhotoSrc) return null;
+                  const canEditOwnPhoto = Boolean(
+                    userMode === 'customer' &&
+                      onUpdateRequestPhoto &&
+                      (myCustomerRequestIds.includes(order.id) || myCustomerRequestIds.length === 0)
+                  );
+                  if (!orderPhotoSrc && !canEditOwnPhoto) return null;
+                  const isPhotoBusy = photoBusyOrderId === order.id;
                   return (
-                    <div className="space-y-1">
-                      <div className="text-[10px] font-black text-sky-600 dark:text-sky-400 flex items-center gap-1">
-                        <Camera className="w-3 h-3" />
-                        <span>صورة المشكل المرفقة</span>
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="text-[10px] font-black text-sky-600 dark:text-sky-400 flex items-center gap-1">
+                          <Camera className="w-3 h-3" />
+                          <span>{tr('صورة المشكل المرفقة (إختيارية)', 'Photo du problème (optionnelle)')}</span>
+                        </div>
+                        {canEditOwnPhoto && (
+                          <div className="flex items-center gap-1.5">
+                            <label className="px-2 py-0.5 rounded-lg bg-sky-500/15 text-sky-700 dark:text-sky-300 text-[10px] font-black inline-flex items-center gap-1 cursor-pointer">
+                              <RefreshCw className={`w-3 h-3 ${isPhotoBusy ? 'animate-spin' : ''}`} />
+                              <span>{orderPhotoSrc ? tr('تغيير', 'Changer') : tr('إضافة صورة', 'Ajouter')}</span>
+                              <input
+                                type="file"
+                                accept="image/*"
+                                disabled={isPhotoBusy}
+                                onChange={async (e) => {
+                                  const file = e.target.files?.[0];
+                                  e.target.value = '';
+                                  if (!file || !onUpdateRequestPhoto) return;
+                                  setPhotoErrorMsg(null);
+                                  setPhotoBusyOrderId(order.id);
+                                  try {
+                                    const up = await uploadKhadamImage(file);
+                                    await onUpdateRequestPhoto(order.id, 'save', {
+                                      photoUrl: up.dataUrl,
+                                      photoMediaUrl: up.mediaUrl
+                                    });
+                                  } catch (err: any) {
+                                    setPhotoErrorMsg(err?.message || tr('تعذر رفع الصورة', 'Erreur image'));
+                                  } finally {
+                                    setPhotoBusyOrderId(null);
+                                  }
+                                }}
+                                className="hidden"
+                              />
+                            </label>
+                            {orderPhotoSrc && (
+                              <button
+                                type="button"
+                                disabled={isPhotoBusy}
+                                onClick={() => onUpdateRequestPhoto?.(order.id, 'delete')}
+                                className="px-2 py-0.5 rounded-lg bg-rose-500/15 text-rose-600 dark:text-rose-300 text-[10px] font-black inline-flex items-center gap-1 cursor-pointer"
+                              >
+                                <Trash2 className="w-3 h-3" />
+                                <span>{tr('حذف', 'Supprimer')}</span>
+                              </button>
+                            )}
+                          </div>
+                        )}
                       </div>
-                      <div className="relative rounded-xl overflow-hidden border border-slate-200 dark:border-gray-700">
-                        <img
-                          src={orderPhotoSrc}
-                          alt={order.title}
-                          onClick={() =>
-                            setLightboxItem({ src: orderPhotoSrc, caption: order.title })
-                          }
-                          className="w-full h-44 object-cover cursor-pointer"
-                        />
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setLightboxItem({ src: orderPhotoSrc, caption: order.title })
-                          }
-                          className="absolute bottom-2 left-2 px-2 py-1 rounded-lg bg-black/65 text-white text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer"
-                        >
-                          <ZoomIn className="w-3 h-3" />
-                          <span>تكبير</span>
-                        </button>
-                      </div>
+                      {photoErrorMsg && photoBusyOrderId === order.id && (
+                        <div className="p-2 rounded-lg bg-rose-500/15 text-rose-600 dark:text-rose-300 text-[10px] font-black">
+                          {photoErrorMsg}
+                        </div>
+                      )}
+                      {orderPhotoSrc && (
+                        <div className="relative rounded-xl overflow-hidden border border-slate-200 dark:border-gray-700">
+                          <img
+                            src={orderPhotoSrc}
+                            alt={order.title}
+                            onClick={() =>
+                              setLightboxItem({ src: orderPhotoSrc, caption: order.title })
+                            }
+                            className="w-full h-44 object-cover cursor-pointer"
+                          />
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setLightboxItem({ src: orderPhotoSrc, caption: order.title })
+                            }
+                            className="absolute bottom-2 left-2 px-2 py-1 rounded-lg bg-black/65 text-white text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <ZoomIn className="w-3 h-3" />
+                            <span>{tr('تكبير', 'Agrandir')}</span>
+                          </button>
+                        </div>
+                      )}
                     </div>
                   );
                 })()}
@@ -516,10 +606,10 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                                       >
                                         <span className="font-black">
                                           {isAdminSide
-                                            ? `🛡️ ${m.senderName}: `
+                                            ? `${m.senderName}: `
                                             : userMode === 'customer'
-                                            ? '👤 أنت: '
-                                            : `👷 أنت (${m.senderName}): `}
+                                            ? 'أنت: '
+                                            : `أنت (${m.senderName}): `}
                                         </span>
                                         <span>{m.text}</span>
                                       </div>
@@ -616,8 +706,8 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                           >
                             <MessageSquare className="w-3.5 h-3.5 text-sky-500" />
                             <span>
-                              💬 الحوار المشترك ({msgs.length})
-                              {hasAdminSharedMsg ? ' • 🛡️ تدخل من الإدارة' : ''}
+                              الحوار المشترك ({msgs.length})
+                              {hasAdminSharedMsg ? ' • تدخل من الإدارة' : ''}
                             </span>
                           </button>
                           {onSelectRequest && (
@@ -663,11 +753,11 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                                           تدخل الإدارة:
                                         </span>
                                       ) : m.sender === 'customer' ? (
-                                        '👤 الزبون: '
+                                        'الزبون: '
                                       ) : m.sender === 'bot' ? (
-                                        '🤖 '
+                                        'تنبيه: '
                                       ) : (
-                                        `👷 ${m.senderName}: `
+                                        `${m.senderName}: `
                                       )}
                                     </span>{' '}
                                     <span>{m.text}</span>

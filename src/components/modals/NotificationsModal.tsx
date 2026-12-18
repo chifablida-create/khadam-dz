@@ -9,11 +9,14 @@ import {
   Eye,
   Coins,
   Calendar,
-  Clock
+  Clock,
+  BellOff
 } from 'lucide-react';
 import { AppNotification } from '../../types';
-import { getCraftIcon, formatRelativeTime } from '../../data/constants';
+import { formatRelativeTime } from '../../data/constants';
 import { formatScheduledAppointmentAr } from '../../utils/appointmentScheduler';
+import { RealAvatar } from '../RealAvatar';
+import { getRealCraftsmanAvatar } from '../../utils/avatarResolver';
 
 interface NotificationsModalProps {
   isOpen: boolean;
@@ -227,8 +230,9 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
           }`}
         >
           <div className="min-w-0">
-            <div className="text-[11px] font-black flex items-center gap-1">
-              <span>🔔 تذكير تلقائي بمواعيد الإتفاق + فرص ({getCraftIcon(userCraft)} {userCraft})</span>
+            <div className="text-[11px] font-black flex items-center gap-1.5">
+              <Bell className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+              <span>تذكير تلقائي بمواعيد الإتفاق + فرص ({userCraft})</span>
             </div>
             <p className={`text-[10px] font-bold truncate ${isDark ? 'text-gray-300' : 'text-gray-700'}`}>
               يظهر لك إشعار تلقائي داخل التطبيق عند اقتراب وقت الإتفاق مع الزبون
@@ -243,8 +247,8 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
         <div className="flex-1 overflow-y-auto p-3 space-y-2.5 divide-y divide-transparent">
           {filteredNotifications.length === 0 ? (
             <div className="py-12 text-center space-y-3">
-              <div className="w-14 h-14 mx-auto rounded-2xl bg-gray-100 dark:bg-gray-800 flex items-center justify-center text-gray-400 text-2xl">
-                🔕
+              <div className="w-14 h-14 mx-auto rounded-2xl bg-gray-100 dark:bg-gray-800 flex items-center justify-center text-gray-400">
+                <BellOff className="w-6 h-6" />
               </div>
               <div>
                 <p className={`text-xs font-black ${isDark ? 'text-gray-200' : 'text-gray-800'}`}>
@@ -284,28 +288,33 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
                   }`}
                 >
                   <div className="flex items-start gap-2.5">
-                    {/* Icon */}
-                    <div
-                      className={`w-9 h-9 rounded-xl flex items-center justify-center text-base shrink-0 shadow-xs ${
-                        isAppointment
-                          ? 'bg-gradient-to-tr from-amber-500 to-orange-500 text-black'
-                          : isMatch
-                          ? 'bg-gradient-to-tr from-emerald-600 to-green-500 text-white'
-                          : isLow
-                            ? 'bg-gradient-to-tr from-amber-500 to-red-500 text-white'
-                            : 'bg-gradient-to-tr from-blue-600 to-cyan-500 text-white'
-                      }`}
-                    >
-                      {isAppointment ? (
-                        <Clock className="w-4 h-4" />
-                      ) : isMatch ? (
-                        <span>{getCraftIcon(notif.relatedCraft || userCraft)}</span>
-                      ) : isLow ? (
-                        <AlertTriangle className="w-4 h-4" />
-                      ) : (
-                        <Bell className="w-4 h-4" />
-                      )}
-                    </div>
+                    {/* Icon / Real Photo */}
+                    {isMatch ? (
+                      <RealAvatar
+                        src={getRealCraftsmanAvatar(notif.relatedCraft || userCraft)}
+                        alt={notif.relatedCraft || userCraft || 'حرفي'}
+                        fallbackType="craftsman"
+                        className="w-9 h-9 rounded-xl object-cover ring-1 ring-emerald-500/40 shrink-0 shadow-xs"
+                      />
+                    ) : (
+                      <div
+                        className={`w-9 h-9 rounded-xl flex items-center justify-center text-base shrink-0 shadow-xs ${
+                          isAppointment
+                            ? 'bg-gradient-to-tr from-amber-500 to-orange-500 text-black'
+                            : isLow
+                              ? 'bg-gradient-to-tr from-amber-500 to-red-500 text-white'
+                              : 'bg-gradient-to-tr from-blue-600 to-cyan-500 text-white'
+                        }`}
+                      >
+                        {isAppointment ? (
+                          <Clock className="w-4 h-4" />
+                        ) : isLow ? (
+                          <AlertTriangle className="w-4 h-4" />
+                        ) : (
+                          <Bell className="w-4 h-4" />
+                        )}
+                      </div>
+                    )}
 
                     {/* Content */}
                     <div className="flex-1 min-w-0">

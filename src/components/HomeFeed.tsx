@@ -27,14 +27,16 @@ import {
   FileText,
   X,
   Camera,
-  ZoomIn
+  ZoomIn,
+  Wrench
 } from 'lucide-react';
 import { RequestItem, CraftsmanUser, RatingItem } from '../types';
 import { resolveSafeImageSrc } from '../utils/imageCompressor';
+import { RealAvatar } from './RealAvatar';
+import { getRealCraftsmanAvatar, getRealCustomerAvatar } from '../utils/avatarResolver';
 import {
   CRAFTS_LIST,
   WILAYAS_DZ,
-  getCraftIcon,
   formatRelativeTime,
   formatExactPostedTime
 } from '../data/constants';
@@ -500,7 +502,7 @@ export const HomeFeed: React.FC<HomeFeedProps> = ({
                 </option>
                 {CRAFTS_LIST.map((c) => (
                   <option key={c} value={c}>
-                    {getCraftIcon(c)} {translateCraft(c, lang)}
+                    {translateCraft(c, lang)}
                   </option>
                 ))}
               </select>
@@ -595,7 +597,9 @@ export const HomeFeed: React.FC<HomeFeedProps> = ({
         <div className="divide-y divide-slate-200 dark:divide-gray-800">
           {filteredCraftsmen.length === 0 ? (
             <div className="p-10 text-center space-y-2">
-              <div className="text-3xl">👷</div>
+              <div className="w-12 h-12 mx-auto rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
+                <Wrench className="w-6 h-6" />
+              </div>
               <div className="font-bold text-sm">
                 {tr('لا يوجد حرفيون مطابقون للبحث', 'Aucun artisan trouvé')}
               </div>
@@ -617,7 +621,6 @@ export const HomeFeed: React.FC<HomeFeedProps> = ({
                 const displayCraft = !craftsman.craft || craftsman.craft === 'سباك' ? 'بلومبي' : craftsman.craft;
                 const displayName = String(craftsman.name || '').replace(/سباك/g, 'بلومبي');
                 const displayBio = String(craftsman.bio || '').replace(/سباك/g, 'بلومبي');
-                const icon = getCraftIcon(displayCraft);
                 const crReviews = getLocalCraftsmanReviews(craftsman, ratings, requests);
                 const displayAvg =
                   crReviews.length > 0
@@ -644,9 +647,12 @@ export const HomeFeed: React.FC<HomeFeedProps> = ({
                   >
                     <div className="flex items-start justify-between gap-3">
                       <div className="flex items-center gap-3 min-w-0">
-                        <div className="w-11 h-11 rounded-full bg-emerald-600 text-white flex items-center justify-center text-lg shrink-0">
-                          {icon}
-                        </div>
+                        <RealAvatar
+                          src={getRealCraftsmanAvatar(displayCraft, craftsman.avatarUrl, craftsman.avatarMediaUrl)}
+                          alt={displayName}
+                          fallbackType="craftsman"
+                          className="w-12 h-12 rounded-full object-cover ring-2 ring-emerald-500/35 shrink-0"
+                        />
                         <div className="min-w-0">
                           <div className="flex items-center gap-1.5 flex-wrap">
                             <h3 className="font-bold text-sm text-sky-700 dark:text-sky-400 truncate">
@@ -835,9 +841,12 @@ export const HomeFeed: React.FC<HomeFeedProps> = ({
                       }`}
                     >
                       <div className="flex items-center gap-2 min-w-0">
-                        <div className="w-8 h-8 rounded-full bg-emerald-600 text-white flex items-center justify-center text-sm shrink-0">
-                          {getCraftIcon(crCraft)}
-                        </div>
+                        <RealAvatar
+                          src={getRealCraftsmanAvatar(crCraft, cr.avatarUrl, cr.avatarMediaUrl)}
+                          alt={crName}
+                          fallbackType="craftsman"
+                          className="w-9 h-9 rounded-full object-cover ring-2 ring-emerald-500/35 shrink-0"
+                        />
                         <div className="min-w-0 flex-1">
                           <div className="text-xs font-extrabold truncate text-sky-700 dark:text-sky-400">
                             {crName}
@@ -863,7 +872,9 @@ export const HomeFeed: React.FC<HomeFeedProps> = ({
           )}
           {filteredRequests.length === 0 ? (
             <div className="p-10 text-center space-y-2">
-              <div className="text-3xl">🔍</div>
+              <div className="w-12 h-12 mx-auto rounded-full bg-sky-500/10 text-sky-600 dark:text-sky-400 flex items-center justify-center">
+                <Search className="w-6 h-6" />
+              </div>
               <div className="font-bold text-sm">{tr('لا توجد طلبات مطابقة', 'Aucune demande correspondante')}</div>
               <button
                 type="button"
@@ -882,7 +893,6 @@ export const HomeFeed: React.FC<HomeFeedProps> = ({
             filteredRequests.map((req) => {
               const isExpanded = expandedRequestId === req.id;
               const isRevealed = Boolean(isRegisteredCraftsman && revealedSet.has(req.id));
-              const icon = getCraftIcon(req.craft);
               const cleanPhone = req.phone.replace(/\s+/g, '');
               const relativeText = formatRelativeTimeLang(req.createdAt, lang, now);
               const isCustomerAgreed = Boolean(
@@ -922,52 +932,86 @@ export const HomeFeed: React.FC<HomeFeedProps> = ({
                     }
                     className="px-4 py-3.5 cursor-pointer select-none"
                   >
-                    {/* Metadata Line: time · wilaya · craft · 25ن · chevron (Customer Info Only) */}
-                    <div className="flex items-center justify-between gap-2 text-xs text-slate-500 dark:text-gray-400">
-                      <div className="flex items-center gap-1.5 flex-wrap min-w-0">
-                        <span className="font-medium whitespace-nowrap">{relativeText}</span>
-                        <span aria-hidden="true">·</span>
-                        <span className="font-medium truncate">{wilayaShort}</span>
-                        <span aria-hidden="true">·</span>
-                        <span className="font-medium whitespace-nowrap">
-                          {icon} {translateCraft(req.craft, lang)}
-                        </span>
-                      </div>
+                    <div className="flex items-start gap-3">
+                      <RealAvatar
+                        src={getRealCustomerAvatar(req.customerAvatarUrl, req.customerAvatarMediaUrl)}
+                        alt={tr('زبون', 'Client')}
+                        fallbackType="customer"
+                        className="w-10 h-10 rounded-full object-cover ring-2 ring-sky-500/25 shrink-0 mt-0.5"
+                      />
+                      <div className="flex-1 min-w-0">
+                        {/* Metadata Line: time · wilaya · craft · 25ن · chevron (Customer Info Only) */}
+                        <div className="flex items-center justify-between gap-2 text-xs text-slate-500 dark:text-gray-400">
+                          <div className="flex items-center gap-1.5 flex-wrap min-w-0">
+                            <span className="font-medium whitespace-nowrap">{relativeText}</span>
+                            <span aria-hidden="true">·</span>
+                            <span className="font-medium truncate">{wilayaShort}</span>
+                            <span aria-hidden="true">·</span>
+                            <span className="font-medium whitespace-nowrap">
+                              {translateCraft(req.craft, lang)}
+                            </span>
+                          </div>
 
-                      <div className="flex items-center gap-2 shrink-0">
-                        {resolveSafeImageSrc(req.photoUrl, req.photoMediaUrl) && (
-                          <span className="bg-sky-500/15 text-sky-700 dark:text-sky-300 font-bold text-[10px] px-2 py-0.5 rounded-full inline-flex items-center gap-1">
-                            <Camera className="w-3 h-3" />
-                            <span>{tr('صورة', 'Photo')}</span>
-                          </span>
-                        )}
-                        {userMode === 'craftsman' && !isRevealed && (
-                          <span className="bg-amber-400 text-amber-950 font-black text-[11px] px-2 py-0.5 rounded-full leading-none tabular-nums">
-                            {tr('25ن', '25p')}
-                          </span>
-                        )}
-                        {isRevealed && (
-                          <span className="bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 font-bold text-[10px] px-2 py-0.5 rounded-full">
-                            {tr('مكشوف ✓', 'Débloqué ✓')}
-                          </span>
-                        )}
-                        {isExpanded ? (
-                          <ChevronUp className="w-4 h-4 text-slate-400" />
-                        ) : (
-                          <ChevronDown className="w-4 h-4 text-slate-400" />
-                        )}
+                          <div className="flex items-center gap-2 shrink-0">
+                            {resolveSafeImageSrc(req.photoUrl, req.photoMediaUrl) && (
+                              <span className="bg-sky-500/15 text-sky-700 dark:text-sky-300 font-bold text-[10px] px-2 py-0.5 rounded-full inline-flex items-center gap-1">
+                                <Camera className="w-3 h-3" />
+                                <span>{tr('صورة', 'Photo')}</span>
+                              </span>
+                            )}
+                            {userMode === 'craftsman' && !isRevealed && (
+                              <span className="bg-amber-400 text-amber-950 font-black text-[11px] px-2 py-0.5 rounded-full leading-none tabular-nums">
+                                {tr('25ن', '25p')}
+                              </span>
+                            )}
+                            {isRevealed && (
+                              <span className="bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 font-bold text-[10px] px-2 py-0.5 rounded-full">
+                                {tr('مكشوف ✓', 'Débloqué ✓')}
+                              </span>
+                            )}
+                            {isExpanded ? (
+                              <ChevronUp className="w-4 h-4 text-slate-400" />
+                            ) : (
+                              <ChevronDown className="w-4 h-4 text-slate-400" />
+                            )}
+                          </div>
+                        </div>
+
+                        {/* Clean Bold Title */}
+                        <h3
+                          className={`mt-1 text-[16px] font-bold leading-snug ${
+                            isDark ? 'text-white' : 'text-slate-900'
+                          }`}
+                        >
+                          {req.priority ? tr('مستعجل: ', 'Urgent : ') : ''}
+                          {req.title}
+                        </h3>
+
+                        {(() => {
+                          const previewSrc = resolveSafeImageSrc(req.photoUrl, req.photoMediaUrl);
+                          if (!previewSrc || isExpanded) return null;
+                          return (
+                            <div
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setLightboxItem({ src: previewSrc, caption: req.title });
+                              }}
+                              className="mt-2 relative rounded-xl overflow-hidden border border-slate-200 dark:border-gray-700 bg-black/5 cursor-pointer"
+                            >
+                              <img
+                                src={previewSrc}
+                                alt={req.title}
+                                className="w-full h-36 object-cover"
+                              />
+                              <span className="absolute bottom-2 left-2 px-2 py-0.5 rounded-lg bg-black/65 text-white text-[10px] font-bold inline-flex items-center gap-1">
+                                <ZoomIn className="w-3 h-3" />
+                                <span>{tr('معاينة', 'Agrandir')}</span>
+                              </span>
+                            </div>
+                          );
+                        })()}
                       </div>
                     </div>
-
-                    {/* Clean Bold Title */}
-                    <h3
-                      className={`mt-1 text-[16px] font-bold leading-snug ${
-                        isDark ? 'text-white' : 'text-slate-900'
-                      }`}
-                    >
-                      {req.priority ? tr('مستعجل: ', 'Urgent : ') : ''}
-                      {req.title}
-                    </h3>
                   </div>
 
                   {/* Expanded Inline Details View (matching Screenshots 3, 5, 6) */}
@@ -981,9 +1025,12 @@ export const HomeFeed: React.FC<HomeFeedProps> = ({
                       {/* Client Row */}
                       <div className="flex items-center justify-between gap-3 pt-2">
                         <div className="flex items-center gap-3">
-                          <div className="w-10 h-10 rounded-full bg-slate-200 dark:bg-gray-800 text-slate-500 dark:text-gray-400 flex items-center justify-center shrink-0">
-                            <User className="w-5 h-5" />
-                          </div>
+                          <RealAvatar
+                            src={getRealCustomerAvatar(req.customerAvatarUrl, req.customerAvatarMediaUrl)}
+                            alt={tr('الزبون', 'Client')}
+                            fallbackType="customer"
+                            className="w-10 h-10 rounded-full object-cover ring-2 ring-sky-500/35 shrink-0"
+                          />
                           <div>
                             <div className="text-xs text-slate-500 dark:text-gray-400">
                               {tr('الزبون', 'Client')}

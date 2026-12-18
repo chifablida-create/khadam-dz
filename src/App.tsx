@@ -90,7 +90,9 @@ import {
 } from './firebase';
 import {
   isCraftsmanOwnerMatch,
-  normalizeOwnerPhone
+  normalizeOwnerPhone,
+  containsPhoneOrContactInfo,
+  inspectImageForPhoneOnServer
 } from './utils/imageCompressor';
 import {
   fetchDemandesFromSupabase,
@@ -296,8 +298,31 @@ function mergeRequestsLists(serverList: RequestItem[], localList: RequestItem[])
             typeof item.customerRatedAt === 'number' && item.customerRatedAt > 0
               ? item.customerRatedAt
               : prev.customerRatedAt,
-          photoUrl: item.photoUrl || prev.photoUrl,
-          photoMediaUrl: item.photoMediaUrl || prev.photoMediaUrl,
+          ...(() => {
+            const itemPhotoTs = Number(item.photoUpdatedAt || 0);
+            const prevPhotoTs = Number(prev.photoUpdatedAt || 0);
+            if (itemPhotoTs > prevPhotoTs) {
+              return {
+                photoUrl: item.photoUrl || '',
+                photoMediaUrl: item.photoMediaUrl || '',
+                photoUpdatedAt: itemPhotoTs
+              };
+            }
+            if (prevPhotoTs > itemPhotoTs) {
+              return {
+                photoUrl: prev.photoUrl || '',
+                photoMediaUrl: prev.photoMediaUrl || '',
+                photoUpdatedAt: prevPhotoTs
+              };
+            }
+            return {
+              photoUrl: item.photoUrl || prev.photoUrl,
+              photoMediaUrl: item.photoMediaUrl || prev.photoMediaUrl,
+              ...(itemPhotoTs || prevPhotoTs ? { photoUpdatedAt: Math.max(itemPhotoTs, prevPhotoTs) } : {})
+            };
+          })(),
+          customerAvatarUrl: item.customerAvatarUrl || prev.customerAvatarUrl,
+          customerAvatarMediaUrl: item.customerAvatarMediaUrl || prev.customerAvatarMediaUrl,
           dialogueMessages: mergeDialogueMessages(prev.dialogueMessages, item.dialogueMessages),
           status:
             item.status === 'completed' || prev.status === 'completed'
@@ -447,6 +472,20 @@ export default function App() {
 
   const [currentUser, setCurrentUser] = useState<CraftsmanUser | null>(null);
   const [points, setPoints] = useState<number>(0);
+  const [myCustomerRequestIds, setMyCustomerRequestIds] = useState<string[]>(() =>
+    readLocalArray<string>('kdz_my_customer_request_ids_v1', [])
+  );
+  const [customerAvatar, setCustomerAvatar] = useState<{ avatarUrl: string; avatarMediaUrl?: string } | null>(() => {
+    if (typeof window === 'undefined' || !window.localStorage) return null;
+    try {
+      const raw = window.localStorage.getItem('kdz_customer_avatar_v1');
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed.avatarUrl === 'string' && parsed.avatarUrl.trim() ? parsed : null;
+    } catch {
+      return null;
+    }
+  });
 
   const [requests, setRequests] = useState<RequestItem[]>(() =>
     sanitizeRequestsTimestamps(INITIAL_REQUESTS)
@@ -857,6 +896,26 @@ export default function App() {
   };
 
   const handleSelectCustomerRequest = (req: RequestItem) => {
+    const isOwnCustomerReq = myCustomerRequestIds.includes(req.id);
+    if (userMode === 'customer' || isOwnCustomerReq) {
+      const unlockedPhone =
+        isOwnCustomerReq &&
+        typeof window !== 'undefined' &&
+        typeof (window as any).__KDZ_GET_REAL_PHONE__ === 'function'
+          ? (window as any).__KDZ_GET_REAL_PHONE__(req.id)
+          : req.phone;
+      setSelectedRequest({
+        ...req,
+        phone:
+          isOwnCustomerReq
+            ? unlockedPhone && !String(unlockedPhone).includes('•')
+              ? unlockedPhone
+              : req.phone
+            : '05•• ••• •••'
+      });
+      return;
+    }
+
     const isReg = isRealRegisteredCraftsman(currentUser);
     if (!isReg) {
       handleRevealPhone(req);
@@ -1668,8 +1727,19 @@ export default function App() {
   const handleCreateRequest = async (newReq: RequestItem) => {
     const stampedReq: RequestItem = {
       ...newReq,
-      createdAt: Date.now()
+      createdAt: Date.now(),
+      ...(customerAvatar?.avatarUrl && !newReq.customerAvatarUrl
+        ? {
+            customerAvatarUrl: customerAvatar.avatarUrl,
+            ...(customerAvatar.avatarMediaUrl ? { customerAvatarMediaUrl: customerAvatar.avatarMediaUrl } : {})
+          }
+        : {})
     };
+    setMyCustomerRequestIds((prev) => {
+      const next = prev.includes(stampedReq.id) ? prev : [stampedReq.id, ...prev].slice(0, 100);
+      writeLocalArray('kdz_my_customer_request_ids_v1', next);
+      return next;
+    });
     setRequests((prev) => sanitizeRequestsTimestamps([stampedReq, ...prev]));
     notifyCraftsmanIfMatching(stampedReq);
 
@@ -1706,6 +1776,107 @@ export default function App() {
     } else {
       showSyncToast('⏳ تم تسجيل الطلب محلياً وجارٍ إعادة إرساله تلقائياً لقاعدة البيانات...');
     }
+  };
+
+  const handleUpdateRequestPhoto = async (
+    requestId: string,
+    action: 'save' | 'delete',
+    payload?: { photoUrl?: string; photoMediaUrl?: string }
+  ): Promise<boolean> => {
+    const targetReq = requestsRef.current.find((r) => r.id === requestId);
+    if (!targetReq) return false;
+
+    const nowTs = Date.now();
+    if (action === 'delete') {
+      const updatedReq: RequestItem = {
+        ...targetReq,
+        photoUrl: '',
+        photoMediaUrl: '',
+        photoUpdatedAt: nowTs
+      };
+      syncSingleRequestUpdate(updatedReq);
+      showSyncToast('✓ تم حذف الصورة من طلبك بنجاح.');
+      return true;
+    }
+
+    const nextImg = String(payload?.photoUrl || '').trim();
+    const nextMedia = String(payload?.photoMediaUrl || '').trim();
+    if (!nextImg && !nextMedia) {
+      showSyncToast('⚠️ يرجى اختيار صورة أولاً.');
+      return false;
+    }
+
+    const modRes = await inspectImageForPhoneOnServer(nextImg || nextMedia);
+    if (modRes.hasPhoneNumber) {
+      const hint = modRes.detectedValue ? ` (${modRes.detectedValue})` : '';
+      showSyncToast(`⛔ مرفوض: هذه الصورة تحتوي على رقم هاتف${hint}! لا يتم قبول الصور التي فيها أرقام.`);
+      return false;
+    }
+
+    const updatedReq: RequestItem = {
+      ...targetReq,
+      photoUrl: nextImg,
+      ...(nextMedia ? { photoMediaUrl: nextMedia } : { photoMediaUrl: '' }),
+      photoUpdatedAt: nowTs
+    };
+    syncSingleRequestUpdate(updatedReq);
+    showSyncToast('✓ تم تحديث وحفظ الصورة في طلبك بنجاح!');
+    return true;
+  };
+
+  const handleUpdateCustomerAvatar = async (
+    payload: { avatarUrl: string; avatarMediaUrl?: string } | null
+  ): Promise<boolean> => {
+    if (!payload) {
+      setCustomerAvatar(null);
+      try {
+        localStorage.removeItem('kdz_customer_avatar_v1');
+      } catch {
+        // ignore
+      }
+      for (const reqId of myCustomerRequestIds) {
+        const target = requestsRef.current.find((r) => r.id === reqId);
+        if (target && (target.customerAvatarUrl || target.customerAvatarMediaUrl)) {
+          syncSingleRequestUpdate({
+            ...target,
+            customerAvatarUrl: '',
+            customerAvatarMediaUrl: ''
+          });
+        }
+      }
+      showSyncToast('✓ تم استرجاع صورة الزبون الافتراضية.');
+      return true;
+    }
+
+    const modRes = await inspectImageForPhoneOnServer(payload.avatarUrl || payload.avatarMediaUrl || '');
+    if (modRes.hasPhoneNumber) {
+      const hint = modRes.detectedValue ? ` (${modRes.detectedValue})` : '';
+      showSyncToast(`⛔ مرفوض: هذه الصورة تحتوي على رقم هاتف${hint}!`);
+      return false;
+    }
+
+    const cleanAvatar = {
+      avatarUrl: payload.avatarUrl,
+      ...(payload.avatarMediaUrl ? { avatarMediaUrl: payload.avatarMediaUrl } : {})
+    };
+    setCustomerAvatar(cleanAvatar);
+    try {
+      localStorage.setItem('kdz_customer_avatar_v1', JSON.stringify(cleanAvatar));
+    } catch {
+      // ignore
+    }
+    for (const reqId of myCustomerRequestIds) {
+      const target = requestsRef.current.find((r) => r.id === reqId);
+      if (target) {
+        syncSingleRequestUpdate({
+          ...target,
+          customerAvatarUrl: cleanAvatar.avatarUrl,
+          ...(cleanAvatar.avatarMediaUrl ? { customerAvatarMediaUrl: cleanAvatar.avatarMediaUrl } : {})
+        });
+      }
+    }
+    showSyncToast('✓ تم حفظ صورتك الشخصية كزبون بنجاح!');
+    return true;
   };
 
   const handleUpdateCraftsmanPortfolio = async (
@@ -1756,6 +1927,18 @@ export default function App() {
 
       if (!nextImg && !nextMedia) {
         showSyncToast('⚠️ يرجى اختيار صورة للعمل أولاً.');
+        return false;
+      }
+
+      if (containsPhoneOrContactInfo(nextCaption)) {
+        showSyncToast('⛔ مرفوض: يمنع كتابة رقم هاتف في تعليق الصورة!');
+        return false;
+      }
+
+      const modRes = await inspectImageForPhoneOnServer(nextImg || nextMedia || '');
+      if (modRes.hasPhoneNumber) {
+        const hint = modRes.detectedValue ? ` (${modRes.detectedValue})` : '';
+        showSyncToast(`⛔ مرفوض: هذه الصورة تحتوي على رقم هاتف${hint}! لا يتم قبول الصور التي فيها أرقام.`);
         return false;
       }
 
@@ -1850,6 +2033,115 @@ export default function App() {
       showSyncToast('✓ تم حفظ صورة العمل والتعليق في ملفك المهني لجميع الزبائن!');
     }
     return true;
+  };
+
+  const handleAdminDeleteCraftsmanWorkPhoto = async (
+    craftsmanId: string,
+    slotIndex: 1 | 2 | 3
+  ): Promise<boolean> => {
+    const targetCraftsman = craftsmen.find((c) => c.id === craftsmanId);
+    if (!targetCraftsman) return false;
+    const nowTs = Date.now();
+    const existingPhotos = Array.isArray(targetCraftsman.workPhotos)
+      ? targetCraftsman.workPhotos
+      : [];
+    const existingSlot = existingPhotos.find((p) => Number(p.slotIndex) === Number(slotIndex));
+    const nextPhotos = existingPhotos.filter((p) => Number(p.slotIndex) !== Number(slotIndex));
+
+    const updatedCraftsman: CraftsmanUser = {
+      ...targetCraftsman,
+      workPhotos: nextPhotos,
+      portfolioUpdatedAt: nowTs
+    };
+
+    setCraftsmen((prev) =>
+      prev.map((c) =>
+        c.id === craftsmanId ? { ...c, workPhotos: nextPhotos, portfolioUpdatedAt: nowTs } : c
+      )
+    );
+    setSelectedCraftsmanProfile((prev) =>
+      prev && prev.id === craftsmanId
+        ? { ...prev, workPhotos: nextPhotos, portfolioUpdatedAt: nowTs }
+        : prev
+    );
+    if (
+      currentUser &&
+      (currentUser.id === craftsmanId ||
+        normalizePhoneDigits(currentUser.phone) === normalizePhoneDigits(targetCraftsman.phone))
+    ) {
+      const updatedCurr = { ...currentUser, workPhotos: nextPhotos, portfolioUpdatedAt: nowTs };
+      setCurrentUser(updatedCurr);
+      try {
+        localStorage.setItem('kdz_bound_single_craftsman_v1', JSON.stringify(updatedCurr));
+      } catch {
+        // ignore storage errors
+      }
+    }
+
+    if (hasLocalExpressBackend()) {
+      await fetch(`${getKhadamApiBase()}/api/khadam-dz/portfolio`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          craftsmanId,
+          ownerPhone: targetCraftsman.phone || '',
+          slotIndex,
+          action: 'delete',
+          adminOverride: true
+        })
+      }).catch(() => {});
+    }
+
+    await saveArtisanToSupabase(updatedCraftsman, revealedPhones).catch(() => {});
+    try {
+      await saveCraftsmanToFirestore(updatedCraftsman);
+      await saveCraftsmanPortfolioSlotToFirestore({
+        craftsmanId,
+        slotIndex,
+        isClearedByOwner: true,
+        caption: '',
+        createdAt: existingSlot?.createdAt || nowTs
+      });
+    } catch {
+      // ignore firestore cooldown
+    }
+
+    showSyncToast(`🗑️ تم حذف الصورة المخالفة للحرفي (${targetCraftsman.name}) نهائياً ✓`);
+    return true;
+  };
+
+  const handleAdminScanPhonePhotos = async (): Promise<{
+    scannedCount: number;
+    deletedCount: number;
+    deletedDetails: Array<{ targetType: string; id: string; name: string; slotIndex?: number; detectedValue?: string }>;
+  }> => {
+    if (!hasLocalExpressBackend()) {
+      return { scannedCount: 0, deletedCount: 0, deletedDetails: [] };
+    }
+    try {
+      const resp = await fetch(`${getKhadamApiBase()}/api/khadam-dz/admin/scan-phone-photos`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ forceRescan: true })
+      });
+      const json = await resp.json().catch(() => null);
+      if (json?.success) {
+        if (Array.isArray(json.craftsmen)) {
+          setCraftsmen((prev) => mergeCraftsmenLists(json.craftsmen, prev));
+        }
+        if (Array.isArray(json.requests)) {
+          setRequests((prev) => mergeRequestsLists(json.requests, prev));
+        }
+        return {
+          scannedCount: Number(json.scannedCount || 0),
+          deletedCount: Number(json.deletedCount || 0),
+          deletedDetails: Array.isArray(json.deletedDetails) ? json.deletedDetails : []
+        };
+      }
+    } catch {
+      // ignore network error
+    }
+    return { scannedCount: 0, deletedCount: 0, deletedDetails: [] };
   };
 
   const handleTriggerSpecialtyTestNotification = async () => {
@@ -2323,8 +2615,11 @@ export default function App() {
                 craftsmanName={currentUser?.name || ''}
                 requests={requests}
                 revealedSet={revealedSet}
+                myCustomerRequestIds={myCustomerRequestIds}
                 ratings={ratings}
                 onOpenCreateModal={() => setIsCreateModalOpen(true)}
+                onSwitchToCustomerMode={() => setUserMode('customer')}
+                onUpdateRequestPhoto={handleUpdateRequestPhoto}
                 onOpenRatingModal={(req) => {
                   setRatingTargetCraftsman(null);
                   setRatingTarget(req);
@@ -2588,6 +2883,11 @@ export default function App() {
                 officialCle={settings.officialCle || '53'}
                 userMode={userMode}
                 setUserMode={setUserMode}
+                onOpenCreateRequest={() => setIsCreateModalOpen(true)}
+                myCustomerRequestIds={myCustomerRequestIds}
+                customerAvatar={customerAvatar}
+                onUpdateCustomerAvatar={handleUpdateCustomerAvatar}
+                onUpdateRequestPhoto={handleUpdateRequestPhoto}
                 onOpenPlayStore={() => setIsPlayStoreOpen(true)}
                 onOpenNotifications={() => setIsNotificationsOpen(true)}
                 ratings={ratings}
@@ -2608,7 +2908,13 @@ export default function App() {
             currentTab={currentTab}
             setCurrentTab={setCurrentTab}
             isDark={isDark}
-            ordersBadgeCount={isRegisteredCraftsman ? revealedPhones.length : 0}
+            ordersBadgeCount={
+              userMode === 'customer'
+                ? requests.filter((r) => myCustomerRequestIds.includes(r.id)).length
+                : isRegisteredCraftsman
+                ? revealedPhones.length
+                : 0
+            }
             points={effectivePoints}
             isRegisteredCraftsman={isRegisteredCraftsman}
           />
@@ -2638,6 +2944,10 @@ export default function App() {
                 ? revealedSet.has(selectedRequest.id)
                 : false
             }
+            isOwnCustomerRequest={Boolean(
+              selectedRequest && myCustomerRequestIds.includes(selectedRequest.id)
+            )}
+            onUpdateRequestPhoto={handleUpdateRequestPhoto}
             isRegisteredCraftsman={isRegisteredCraftsman}
             userMode={userMode}
             craftsmanName={currentUser?.name || ''}
@@ -3187,6 +3497,8 @@ export default function App() {
               setBroadcasts((prev) => prev.filter((b) => b.id !== id));
             }}
             onOpenPlayStore={() => setIsPlayStoreOpen(true)}
+            onDeleteCraftsmanWorkPhoto={handleAdminDeleteCraftsmanWorkPhoto}
+            onScanAndDeletePhonePhotos={handleAdminScanPhonePhotos}
             currentUser={currentUser}
             onAdminCreditCraftsmanByPhone={(phone, delta, reason, targetCraftsmanId) => {
               const normTarget = (phone || '').replace(/[\s\-().]/g, '').replace(/^(\+213|00213)/, '0').trim();

@@ -76,25 +76,84 @@ export async function compressImageToCompactJpeg(
   return bestDataUrl;
 }
 
+export function containsPhoneOrContactInfo(rawText?: string | null): boolean {
+  const txt = String(rawText || '').trim();
+  if (!txt) return false;
+  const ascii = txt
+    .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 1632))
+    .replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 1776));
+
+  // Detect Algerian phone formats even with spaces, dots, dashes, underscores, or parentheses
+  const sepPattern = /(?:0|\+?213|00213)[\s._\-()]*[234567](?:[\s._\-()]*\d){7,9}/g;
+  if (sepPattern.test(ascii)) return true;
+
+  // Detect compressed 9-12 digit sequences starting with 5/6/7 (missing leading 0) or 05/06/07
+  const digitsOnly = ascii.replace(/[\s._\-()+/]+/g, ' ');
+  if (/(?:^|\D)(?:0?[567]\d{8}|0[234]\d{7,8}|213[567]\d{8})(?:\D|$)/.test(digitsOnly)) {
+    return true;
+  }
+
+  return false;
+}
+
+export async function inspectImageForPhoneOnServer(
+  imageSrc: string
+): Promise<{ allowed: boolean; hasPhoneNumber: boolean; detectedValue?: string; reasonAr?: string }> {
+  const cleanSrc = String(imageSrc || '').trim();
+  if (!cleanSrc || !hasLocalExpressBackend()) {
+    return { allowed: true, hasPhoneNumber: false };
+  }
+  try {
+    const resp = await fetch(`${getKhadamApiBase()}/api/khadam-dz/media/inspect`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ imageSrc: cleanSrc })
+    });
+    const json = await resp.json().catch(() => null);
+    if (json && json.hasPhoneNumber === true) {
+      return {
+        allowed: false,
+        hasPhoneNumber: true,
+        detectedValue: json.detectedValue || '',
+        reasonAr:
+          json.reasonAr ||
+          '⛔ مرفوض: الصورة تحتوي على رقم هاتف! يُمنع رفع أي صورة بها رقم هاتف وسيتم حذفها.'
+      };
+    }
+    return { allowed: true, hasPhoneNumber: false };
+  } catch {
+    return { allowed: true, hasPhoneNumber: false };
+  }
+}
+
 export async function uploadKhadamImage(file: File): Promise<CompressedUploadResult> {
   const dataUrl = await compressImageToCompactJpeg(file);
   let mediaUrl: string | undefined;
 
   if (hasLocalExpressBackend()) {
+    let resp: Response | null = null;
     try {
-      const resp = await fetch(`${getKhadamApiBase()}/api/khadam-dz/media/upload`, {
+      resp = await fetch(`${getKhadamApiBase()}/api/khadam-dz/media/upload`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ dataUrl, mimeType: 'image/jpeg' })
       });
-      if (resp.ok) {
-        const json = await resp.json().catch(() => null);
-        if (json?.success && typeof json.mediaUrl === 'string') {
-          mediaUrl = json.mediaUrl;
-        }
-      }
     } catch {
-      // Fallback safely to compact dataUrl which syncs via Supabase everywhere
+      resp = null;
+    }
+
+    if (resp) {
+      const json = await resp.json().catch(() => null);
+      if (resp.status === 422 || json?.rejectedReason === 'phone_in_image' || json?.hasPhoneNumber === true) {
+        const detectedHint = json?.detectedValue ? ` (${json.detectedValue})` : '';
+        throw new Error(
+          json?.error ||
+            `⛔ مرفوض: هذه الصورة تحتوي على رقم هاتف${detectedHint}! يُمنع نشر صور بها أرقام هواتف أو وسائل تواصل وسيتم حذفها تلقائياً.`
+        );
+      }
+      if (resp.ok && json?.success && typeof json.mediaUrl === 'string') {
+        mediaUrl = json.mediaUrl;
+      }
     }
   }
 

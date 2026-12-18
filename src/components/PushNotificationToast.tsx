@@ -1,7 +1,8 @@
 import React from 'react';
 import { Bell, X, Sparkles, ExternalLink, AlertTriangle, Zap, Eye, Target, Calendar, Clock } from 'lucide-react';
 import { BroadcastNotification, AppNotification } from '../types';
-import { getCraftIcon } from '../data/constants';
+import { RealAvatar } from './RealAvatar';
+import { getRealCraftsmanAvatar } from '../utils/avatarResolver';
 
 export type UnifiedNotification = 
   | (BroadcastNotification & { notifType?: 'broadcast' })
@@ -67,20 +68,23 @@ export const PushNotificationToast: React.FC<PushNotificationToastProps> = ({
         {/* App metadata header */}
         <div className="flex items-center justify-between mb-2">
           <div className="flex items-center gap-2">
-            {isAppointment || (isMatch && craft) || isLowPoints ? (
+            {isMatch && craft ? (
+              <RealAvatar
+                src={getRealCraftsmanAvatar(craft)}
+                alt={craft}
+                fallbackType="craftsman"
+                className="w-6 h-6 rounded-full object-cover ring-1 ring-emerald-500/40 shrink-0"
+              />
+            ) : isAppointment || isLowPoints ? (
               <div className={`w-5 h-5 rounded-md font-black text-[10px] flex items-center justify-center text-white shadow-xs ${
                 isAppointment
                   ? 'bg-gradient-to-tr from-amber-500 to-orange-500 text-black'
-                  : isLowPoints
-                  ? 'bg-gradient-to-tr from-amber-600 to-red-500'
-                  : 'bg-gradient-to-tr from-emerald-600 to-lime-400'
+                  : 'bg-gradient-to-tr from-amber-600 to-red-500'
               }`}>
                 {isAppointment ? (
-                  <span>⏰</span>
-                ) : isMatch && craft ? (
-                  <span>{getCraftIcon(craft)}</span>
+                  <Clock className="w-3.5 h-3.5" />
                 ) : (
-                  <span>⚠️</span>
+                  <AlertTriangle className="w-3.5 h-3.5" />
                 )}
               </div>
             ) : (
@@ -99,12 +103,12 @@ export const PushNotificationToast: React.FC<PushNotificationToastProps> = ({
             )}
             <span className={`text-[11px] font-black tracking-wide ${isDark ? 'text-white' : 'text-black'}`}>
               {isAppointment
-                ? 'خدّام DZ • تذكير موعد الإتفاق ⏰'
+                ? 'خدّام DZ • تذكير موعد الإتفاق'
                 : isMatch
-                ? 'خدّام DZ • طلب مطابق لتخصصك 🎯'
+                ? 'خدّام DZ • طلب مطابق لتخصصك'
                 : isLowPoints
-                  ? 'خدّام DZ • تنبيه رصيد النقاط ⚠️'
-                  : 'خدّام DZ • إشعار فوري 📢'}
+                  ? 'خدّام DZ • تنبيه رصيد النقاط'
+                  : 'خدّام DZ • إشعار فوري'}
             </span>
             <span className={`w-1.5 h-1.5 rounded-full animate-ping ${
               isAppointment ? 'bg-amber-400' : isLowPoints ? 'bg-red-500' : 'bg-emerald-500'

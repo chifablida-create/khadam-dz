@@ -2632,6 +2632,8 @@ concurrency:
 jobs:
   auto-heal-and-build:
     runs-on: ubuntu-latest
+    outputs:
+      pages_ready: \${{ steps.pages.outcome == 'success' && 'true' || 'false' }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -2641,7 +2643,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "24"
 
       - name: 🛡️ Step 1 — Auto-Heal Corrupted Files Between GitHub & Vercel
         run: |
@@ -2671,7 +2673,7 @@ jobs:
           fi
 
       - name: 📦 Step 2 — Install Dependencies Safely
-        run: npm install --legacy-peer-deps
+        run: npm install --legacy-peer-deps --no-audit --no-fund
 
       - name: 🏗️ Step 3 — Build & Generate SEO / CNAME / Fallback Assets
         run: |
@@ -2691,14 +2693,18 @@ jobs:
           done
 
       - name: Setup Pages
+        id: pages
+        continue-on-error: true
         uses: actions/configure-pages@v5
 
       - name: Upload artifact
+        if: steps.pages.outcome == 'success'
         uses: actions/upload-pages-artifact@v3
         with:
           path: "./dist"
 
   deploy:
+    if: needs.auto-heal-and-build.outputs.pages_ready == 'true'
     environment:
       name: github-pages
       url: \${{ steps.deployment.outputs.page_url }}
@@ -2759,8 +2765,6 @@ function vercelOutputDirSyncPlugin() {
           path.resolve(__rootDir, 'dist'),
           path.resolve(cwdDir, 'dist'),
           path.resolve(initCwd, 'dist'),
-          path.resolve(__rootDir, 'api', 'dist'),
-          path.resolve(__rootDir, 'public', 'dist'),
         ]);
 
         for (const targetDist of targets) {
@@ -2815,30 +2819,30 @@ export function buildKhadamCleanPackageJson(): string {
         preview: 'vite preview'
       },
       dependencies: {
-        '@google/genai': '^1.29.0',
-        '@supabase/supabase-js': '^2.103.3',
-        '@tailwindcss/vite': '^4.1.1',
-        '@vitejs/plugin-react': '^4.3.4',
-        dotenv: '^16.4.7',
+        '@google/genai': '^2.4.0',
+        '@supabase/supabase-js': '^2.119.0',
+        '@tailwindcss/vite': '^4.3.3',
+        '@vitejs/plugin-react': '^6.1.1',
+        dotenv: '^17.2.3',
         express: '^4.21.2',
-        firebase: '^11.4.0',
-        jszip: '^3.10.1',
-        'lucide-react': '^0.475.0',
-        motion: '^12.4.7',
-        react: '^19.0.0',
-        'react-dom': '^19.0.0',
-        vite: '^6.2.0'
+        firebase: '^13.1.0',
+        jszip: '^3.10.2',
+        'lucide-react': '^0.546.0',
+        motion: '^12.23.24',
+        react: '^19.0.1',
+        'react-dom': '^19.0.1',
+        vite: '^8.3.0'
       },
       devDependencies: {
         '@types/express': '^4.17.21',
-        '@types/node': '^22.13.5',
-        '@types/react': '^19.0.10',
-        '@types/react-dom': '^19.0.4',
-        autoprefixer: '^10.4.20',
-        esbuild: '^0.25.0',
-        tailwindcss: '^4.1.1',
-        tsx: '^4.19.3',
-        typescript: '~5.7.2'
+        '@types/node': '^22.14.0',
+        '@types/react': '^19.3.0',
+        '@types/react-dom': '^19.3.0',
+        autoprefixer: '^10.4.21',
+        esbuild: '^0.27.0',
+        tailwindcss: '^4.3.3',
+        tsx: '^4.21.0',
+        typescript: '^7.0.2'
       }
     },
     null,
@@ -4400,6 +4404,46 @@ const FIRESTORE_BASE_URL =
   'https://firestore.googleapis.com/v1/projects/charismatic-castle-z6shk/databases/ai-studio-khadamdz-e03a2bd4-f7fc-4cb5-9f70-63f2c22b676a/documents';
 const FIRESTORE_API_KEY = 'AIzaSyDIEs9pw-I8tLu31RIOza2PYu5VZ_ulGp0';
 const deletedRequestsMemorySet = new Set<string>();
+const deletedCraftsmenMemorySet = new Set<string>();
+
+export function hasLocalExpressBackend(): boolean {
+  if (typeof window === 'undefined') return false;
+  const protocol = window.location?.protocol || '';
+  const host = window.location?.hostname || '';
+  const port = window.location?.port || '';
+  if (
+    protocol === 'capacitor:' ||
+    protocol === 'ionic:' ||
+    protocol === 'file:' ||
+    host.includes('vercel.app') ||
+    host.includes('github.io') ||
+    ((host === 'localhost' || host === '127.0.0.1') && port !== '3000')
+  ) {
+    return false;
+  }
+  return host === 'localhost' || host === '127.0.0.1' || host.includes('.run.app');
+}
+
+export function maskPhoneNumbersInText(input: any, shortMask: boolean = false): string {
+  if (!input) return '';
+  const replacement = shortMask
+    ? ' [🔒 رقم محجوب] '
+    : ' [🔒 رقم الهاتف محجوب - اكشف الرقم عبر المنصة] ';
+  let text = String(input);
+  const phoneRegex =
+    /(?:\\+?\\s*213[\\s.\\-_/*(),]*|00\\s*213[\\s.\\-_/*(),]*)?[0-9٠-٩۰-۹](?:[\\s.\\-_/*(),]*[0-9٠-٩۰-۹]){7,13}/g;
+  text = text.replace(phoneRegex, replacement);
+  return text.replace(/\\s{2,}/g, ' ').trim();
+}
+
+export function sanitizeRequestItem(r: any): any {
+  if (!r || typeof r !== 'object') return r;
+  return {
+    ...r,
+    title: maskPhoneNumbersInText(r.title, true),
+    desc: maskPhoneNumbersInText(r.desc, false)
+  };
+}
 
 export function getKhadamApiBase(): string {
   if (typeof window === 'undefined') return '';
@@ -4420,6 +4464,26 @@ export function getKhadamApiBase(): string {
     return LIVE_SERVER_FALLBACK;
   }
   return '';
+}
+
+export function clearKeepAliveCraftsmanDeletedFlag(id: string, craftsmanObj?: any): void {
+  const cleanId = String(id || '').trim();
+  if (cleanId) deletedCraftsmenMemorySet.delete(cleanId);
+  const phoneDigits = String(craftsmanObj?.phone || '').replace(/\\D/g, '');
+  if (phoneDigits.length >= 8) {
+    deletedCraftsmenMemorySet.delete(\`phone:\${phoneDigits}\`);
+    deletedCraftsmenMemorySet.delete(\`cr_\${phoneDigits}\`);
+  }
+}
+
+export async function markCraftsmanDeletedPermanently(id: string, craftsmanObj?: any): Promise<void> {
+  const cleanId = String(id || '').trim();
+  if (cleanId) deletedCraftsmenMemorySet.add(cleanId);
+  const phoneDigits = String(craftsmanObj?.phone || '').replace(/\\D/g, '');
+  if (phoneDigits.length >= 8) {
+    deletedCraftsmenMemorySet.add(\`phone:\${phoneDigits}\`);
+    deletedCraftsmenMemorySet.add(\`cr_\${phoneDigits}\`);
+  }
 }
 
 function getRequestSignature(r: any): string {
@@ -4730,7 +4794,7 @@ async function fetchFirestoreRequestsAndCraftsmen(): Promise<{ requests: any[]; 
   }
 }
 
-async function pushRequestToFirestoreRest(req: any): Promise<void> {
+export async function pushRequestToFirestoreRest(req: any): Promise<void> {
   if (!req || !req.id || isFakeOrDeletedRequestItem(req)) return;
   try {
     const docId = String(req.id).trim().replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 120);
@@ -4756,6 +4820,48 @@ async function pushRequestToFirestoreRest(req: any): Promise<void> {
           priority: { booleanValue: Boolean(req.priority) },
           status: { stringValue: statusStr },
           isCustomerOwn: { booleanValue: Boolean(req.isCustomerOwn) }
+        }
+      })
+    });
+  } catch {
+    // ignore network error
+  }
+}
+
+export async function pushCraftsmanToFirestoreRest(
+  c: any,
+  _revealedPhonesList?: string[],
+  _options?: { skipSupabaseSync?: boolean }
+): Promise<void> {
+  if (!c || !c.id || !c.name) return;
+  if (deletedCraftsmenMemorySet.has(String(c.id).trim())) return;
+  try {
+    const docId = String(c.id).trim().replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 120);
+    if (!docId) return;
+    const nameStr = String(c.name || 'حرفي معتمد').trim().slice(0, 120) || 'حرفي معتمد';
+    const craftStr = String(c.craft || 'بلومبي').trim().slice(0, 80) || 'بلومبي';
+    const wilayaStr = String(c.wilaya || '16 الجزائر').trim().slice(0, 80) || '16 الجزائر';
+    const phoneStr = String(c.phone || '0550000000').trim().slice(0, 40);
+    const pts = Math.max(0, Math.min(1000000, Math.floor(Number(c.points ?? 50) || 50)));
+    await fetch(\`\${FIRESTORE_BASE_URL}/craftsmen/\${encodeURIComponent(docId)}?key=\${FIRESTORE_API_KEY}\`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        fields: {
+          id: { stringValue: docId },
+          name: { stringValue: nameStr },
+          craft: { stringValue: craftStr },
+          wilaya: { stringValue: wilayaStr },
+          phone: { stringValue: phoneStr.length >= 4 ? phoneStr : '0550000000' },
+          points: { integerValue: String(pts) },
+          baseAvg: { doubleValue: Number(c.baseAvg || 4.9) },
+          baseCount: { integerValue: String(Math.floor(Number(c.baseCount || 5))) },
+          complaints: { integerValue: String(Math.floor(Number(c.complaints || 0))) },
+          isVerified: { booleanValue: Boolean(c.isVerified !== false) },
+          isVip: { booleanValue: Boolean(c.isVip) },
+          status: { stringValue: c.status === 'suspended' ? 'suspended' : 'active' },
+          bio: { stringValue: String(c.bio || 'حرفي معتمد في منصة خدّام ديزاد').slice(0, 300) },
+          experience: { stringValue: String(c.experience || '5 سنوات').slice(0, 120) }
         }
       })
     });

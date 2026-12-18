@@ -11,11 +11,14 @@ import {
   PlusCircle,
   Camera,
   Lock,
-  ZoomIn
+  ZoomIn,
+  Wrench
 } from 'lucide-react';
 import { CraftsmanUser, RatingItem, RequestItem } from '../../types';
-import { getCraftIcon, formatRelativeTime } from '../../data/constants';
+import { formatRelativeTime } from '../../data/constants';
 import { resolveSafeImageSrc } from '../../utils/imageCompressor';
+import { RealAvatar } from '../RealAvatar';
+import { getRealCraftsmanAvatar, getRealCustomerAvatar } from '../../utils/avatarResolver';
 
 interface CraftsmanProfileModalProps {
   craftsman: CraftsmanUser | null;
@@ -100,7 +103,6 @@ export const CraftsmanProfileModal: React.FC<CraftsmanProfileModalProps> = ({
   const displayCraft = !craftsman.craft || craftsman.craft === 'سباك' ? 'بلومبي' : craftsman.craft;
   const displayName = String(craftsman.name || '').replace(/سباك/g, 'بلومبي');
   const displayBio = String(craftsman.bio || '').replace(/سباك/g, 'بلومبي');
-  const icon = getCraftIcon(displayCraft);
   const craftsmanReviews = getCraftsmanReviewsList(craftsman, ratings, requests);
 
   const displayAvg =
@@ -118,10 +120,10 @@ export const CraftsmanProfileModal: React.FC<CraftsmanProfileModalProps> = ({
 
   const badgeLabel =
     displayAvg > 4.8
-      ? { text: '🥇 وسام الحرفي الذهبي', cls: 'bg-amber-400 text-black' }
+      ? { text: 'وسام الحرفي الذهبي', cls: 'bg-amber-400 text-black' }
       : displayAvg >= 4.5
-      ? { text: '🥈 وسام الحرفي الفضي', cls: 'bg-slate-200 text-slate-900' }
-      : { text: '🥉 حرفي معتمد', cls: 'bg-emerald-600 text-white' };
+      ? { text: 'وسام الحرفي الفضي', cls: 'bg-slate-200 text-slate-900' }
+      : { text: 'حرفي معتمد', cls: 'bg-emerald-600 text-white' };
 
   return (
     <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
@@ -163,9 +165,12 @@ export const CraftsmanProfileModal: React.FC<CraftsmanProfileModalProps> = ({
           >
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-center gap-3">
-                <div className="w-14 h-14 rounded-2xl bg-gradient-to-tr from-emerald-600 to-lime-400 text-white flex items-center justify-center text-2xl font-black shadow-sm shrink-0">
-                  {icon}
-                </div>
+                <RealAvatar
+                  src={getRealCraftsmanAvatar(displayCraft, craftsman.avatarUrl, craftsman.avatarMediaUrl)}
+                  alt={displayName}
+                  fallbackType="craftsman"
+                  className="w-14 h-14 rounded-2xl object-cover shadow-sm ring-2 ring-emerald-500/40 shrink-0"
+                />
                 <div>
                   <div className="flex items-center gap-1.5 flex-wrap">
                     <h2 className="text-base font-black">{displayName}</h2>
@@ -177,8 +182,9 @@ export const CraftsmanProfileModal: React.FC<CraftsmanProfileModalProps> = ({
                     )}
                   </div>
                   <div className="flex items-center gap-1.5 flex-wrap mt-1">
-                    <span className={`text-[10px] font-black px-2 py-0.5 rounded-full ${badgeLabel.cls}`}>
-                      {badgeLabel.text}
+                    <span className={`text-[10px] font-black px-2 py-0.5 rounded-full inline-flex items-center gap-1 ${badgeLabel.cls}`}>
+                      <Award className="w-3 h-3" />
+                      <span>{badgeLabel.text}</span>
                     </span>
                     <span className="text-xs font-bold flex items-center gap-0.5">
                       <MapPin className="w-3 h-3 text-red-600" />
@@ -215,11 +221,12 @@ export const CraftsmanProfileModal: React.FC<CraftsmanProfileModalProps> = ({
             {/* Protected Craftsman Phone Notice & Rate Button */}
             <div className="flex items-center gap-2 pt-1">
               <div
-                className={`flex-1 h-9 px-3 rounded-xl border text-[11px] font-bold flex items-center justify-center ${
+                className={`flex-1 h-9 px-3 rounded-xl border text-[11px] font-bold flex items-center justify-center gap-1.5 ${
                   isDark ? 'bg-gray-800 border-gray-700 text-gray-300' : 'bg-slate-100 border-slate-200 text-slate-700'
                 }`}
               >
-                🔒 رقم الحرفي مخفي (أضف طلبك ليتصل بك)
+                <Lock className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                <span>رقم الحرفي مخفي (أضف طلبك ليتصل بك)</span>
               </div>
               <button
                 type="button"
@@ -227,7 +234,7 @@ export const CraftsmanProfileModal: React.FC<CraftsmanProfileModalProps> = ({
                 className="h-9 px-4 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-black text-xs flex items-center justify-center gap-1 shadow-2xs cursor-pointer shrink-0"
               >
                 <PlusCircle className="w-3.5 h-3.5" />
-                <span>قيّم الحرفي ⭐</span>
+                <span>قيّم الحرفي</span>
               </button>
             </div>
           </div>
@@ -335,7 +342,9 @@ export const CraftsmanProfileModal: React.FC<CraftsmanProfileModalProps> = ({
                   isDark ? 'bg-gray-900/60 border-gray-800 text-gray-300' : 'bg-gray-50 border-gray-200 text-gray-700'
                 }`}
               >
-                <div className="text-2xl">⭐</div>
+                <div className="w-10 h-10 mx-auto rounded-full bg-amber-500/15 text-amber-500 flex items-center justify-center">
+                  <Star className="w-5 h-5 fill-amber-400 text-amber-400" />
+                </div>
                 <div className="text-xs font-black">لا توجد تعليقات مكتوبة بعد لهذا الحرفي</div>
                 <p className="text-[11px] font-bold opacity-80">
                   كن أول زبون يضع تقييماً بالنجوم وتعليقاً قصيراً بعد إتمام العمل مع {displayName}!
@@ -362,6 +371,12 @@ export const CraftsmanProfileModal: React.FC<CraftsmanProfileModalProps> = ({
                   >
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-1.5">
+                        <RealAvatar
+                          src={getRealCustomerAvatar()}
+                          alt={rev.customerName || 'زبون موثق'}
+                          fallbackType="customer"
+                          className="w-6 h-6 rounded-full object-cover ring-1 ring-sky-500/30 shrink-0"
+                        />
                         <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-lg bg-amber-500/20 border border-amber-500/40 text-amber-500 text-[11px] font-black">
                           {Array.from({ length: 5 }).map((_, i) => (
                             <Star
@@ -390,8 +405,18 @@ export const CraftsmanProfileModal: React.FC<CraftsmanProfileModalProps> = ({
 
                     {(rev.requestTitle || rev.wilaya) && (
                       <div className="text-[10px] font-bold opacity-75 flex items-center gap-2 pt-0.5">
-                        {rev.requestTitle && <span>🛠️ {rev.requestTitle}</span>}
-                        {rev.wilaya && <span>• 📍 {rev.wilaya}</span>}
+                        {rev.requestTitle && (
+                          <span className="inline-flex items-center gap-1">
+                            <Wrench className="w-3 h-3 text-emerald-500" />
+                            <span>{rev.requestTitle}</span>
+                          </span>
+                        )}
+                        {rev.wilaya && (
+                          <span className="inline-flex items-center gap-1">
+                            <MapPin className="w-3 h-3 text-rose-500" />
+                            <span>{rev.wilaya}</span>
+                          </span>
+                        )}
                       </div>
                     )}
                   </div>

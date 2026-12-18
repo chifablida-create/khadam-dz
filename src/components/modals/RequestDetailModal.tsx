@@ -1,9 +1,10 @@
 import React from 'react';
-import { X, MapPin, Clock, Flame, Phone, MessageSquare, Unlock, Check, Sparkles, Calendar, BellRing, Download, Star, CheckCircle2, Award, Send, ShieldAlert, Camera, ZoomIn, Lock } from 'lucide-react';
+import { X, MapPin, Clock, Flame, Phone, MessageSquare, Unlock, Check, Sparkles, Calendar, BellRing, Download, Star, CheckCircle2, Award, Send, ShieldAlert, Camera, ZoomIn, Lock, Wrench, Trash2, RefreshCw } from 'lucide-react';
 import { DialogueChannel, RequestItem, RatingItem } from '../../types';
-import { getCraftIcon } from '../../data/constants';
 import { getMessageChannel, parseDialogueMessages } from '../../utils/dialogueHelper';
-import { resolveSafeImageSrc } from '../../utils/imageCompressor';
+import { resolveSafeImageSrc, uploadKhadamImage } from '../../utils/imageCompressor';
+import { RealAvatar } from '../RealAvatar';
+import { getRealCustomerAvatar } from '../../utils/avatarResolver';
 import { useLanguage, translateCraft, translateWilaya, formatRelativeTimeLang } from '../../utils/i18n';
 import {
   timestampToDatetimeLocalValue,
@@ -18,6 +19,12 @@ interface RequestDetailModalProps {
   request: RequestItem | null;
   onClose: () => void;
   isRevealed: boolean;
+  isOwnCustomerRequest?: boolean;
+  onUpdateRequestPhoto?: (
+    requestId: string,
+    action: 'save' | 'delete',
+    payload?: { photoUrl?: string; photoMediaUrl?: string }
+  ) => Promise<boolean> | boolean;
   isRegisteredCraftsman?: boolean;
   userMode?: 'craftsman' | 'customer';
   craftsmanName?: string;
@@ -51,6 +58,8 @@ export const RequestDetailModal: React.FC<RequestDetailModalProps> = ({
   request,
   onClose,
   isRevealed,
+  isOwnCustomerRequest = false,
+  onUpdateRequestPhoto,
   isRegisteredCraftsman = false,
   userMode = 'craftsman',
   craftsmanName = '',
@@ -75,6 +84,8 @@ export const RequestDetailModal: React.FC<RequestDetailModalProps> = ({
   const [dialogueInput, setDialogueInput] = React.useState('');
   const [privateDialogueInput, setPrivateDialogueInput] = React.useState('');
   const [lightboxSrc, setLightboxSrc] = React.useState<string | null>(null);
+  const [isUpdatingPhoto, setIsUpdatingPhoto] = React.useState(false);
+  const [photoError, setPhotoError] = React.useState<string | null>(null);
 
   React.useEffect(() => {
     if (request) {
@@ -95,7 +106,6 @@ export const RequestDetailModal: React.FC<RequestDetailModalProps> = ({
 
   if (!request) return null;
 
-  const icon = getCraftIcon(request.craft);
   const cleanPhone = request.phone.replace(/\s+/g, '');
   const canShowPhone = Boolean(isRegisteredCraftsman && isRevealed);
   const activeCraftsmanLabel = (
@@ -146,8 +156,13 @@ export const RequestDetailModal: React.FC<RequestDetailModalProps> = ({
         <div className={`p-4 border-b flex items-center justify-between ${
           isDark ? 'border-gray-800 bg-[#121624]' : 'border-gray-200 bg-gray-50'
         }`}>
-          <div className="flex items-center gap-2">
-            <span className="text-2xl">{icon}</span>
+          <div className="flex items-center gap-2.5">
+            <RealAvatar
+              src={getRealCustomerAvatar(request.customerAvatarUrl, request.customerAvatarMediaUrl)}
+              alt={tr('الزبون', 'Client')}
+              fallbackType="customer"
+              className="w-10 h-10 rounded-full object-cover ring-2 ring-emerald-500/35 shrink-0"
+            />
             <div>
               <span className={`text-xs font-black ${isDark ? 'text-emerald-400' : 'text-emerald-800'}`}>
                 {tr('طلب', 'Demande')} {translateCraft(request.craft, lang)}
@@ -335,29 +350,81 @@ export const RequestDetailModal: React.FC<RequestDetailModalProps> = ({
           {/* Optional Customer Problem Photo */}
           {(() => {
             const reqPhotoSrc = resolveSafeImageSrc(request.photoUrl, request.photoMediaUrl);
-            if (!reqPhotoSrc) return null;
+            if (!reqPhotoSrc && !(isOwnCustomerRequest && onUpdateRequestPhoto)) return null;
             return (
-              <div className="space-y-1.5">
-                <div className={`text-[11px] font-black flex items-center gap-1.5 ${isDark ? 'text-sky-400' : 'text-sky-700'}`}>
-                  <Camera className="w-3.5 h-3.5" />
-                  <span>صورة توضيحية من الزبون:</span>
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <div className={`text-[11px] font-black flex items-center gap-1.5 ${isDark ? 'text-sky-400' : 'text-sky-700'}`}>
+                    <Camera className="w-3.5 h-3.5" />
+                    <span>{tr('صورة توضيحية من الزبون (إختيارية):', 'Photo client (optionnelle) :')}</span>
+                  </div>
+                  {isOwnCustomerRequest && onUpdateRequestPhoto && (
+                    <div className="flex items-center gap-1.5">
+                      <label className="px-2.5 py-1 rounded-lg bg-sky-500/15 text-sky-600 dark:text-sky-300 text-[10px] font-black inline-flex items-center gap-1 cursor-pointer">
+                        <RefreshCw className={`w-3 h-3 ${isUpdatingPhoto ? 'animate-spin' : ''}`} />
+                        <span>{reqPhotoSrc ? tr('تغيير', 'Changer') : tr('إضافة صورة', 'Ajouter photo')}</span>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          disabled={isUpdatingPhoto}
+                          onChange={async (e) => {
+                            const file = e.target.files?.[0];
+                            e.target.value = '';
+                            if (!file) return;
+                            setPhotoError(null);
+                            setIsUpdatingPhoto(true);
+                            try {
+                              const up = await uploadKhadamImage(file);
+                              await onUpdateRequestPhoto(request.id, 'save', {
+                                photoUrl: up.dataUrl,
+                                photoMediaUrl: up.mediaUrl
+                              });
+                            } catch (err: any) {
+                              setPhotoError(err?.message || tr('تعذر رفع الصورة', 'Erreur image'));
+                            } finally {
+                              setIsUpdatingPhoto(false);
+                            }
+                          }}
+                          className="hidden"
+                        />
+                      </label>
+                      {reqPhotoSrc && (
+                        <button
+                          type="button"
+                          disabled={isUpdatingPhoto}
+                          onClick={() => onUpdateRequestPhoto(request.id, 'delete')}
+                          className="px-2 py-1 rounded-lg bg-rose-500/15 text-rose-600 dark:text-rose-300 text-[10px] font-black inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                          <span>{tr('حذف', 'Supprimer')}</span>
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </div>
-                <div className="relative rounded-2xl overflow-hidden border border-slate-300 dark:border-gray-700 bg-black/5">
-                  <img
-                    src={reqPhotoSrc}
-                    alt={request.title}
-                    onClick={() => setLightboxSrc(reqPhotoSrc)}
-                    className="w-full max-h-60 object-cover cursor-pointer"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setLightboxSrc(reqPhotoSrc)}
-                    className="absolute bottom-2 left-2 px-2.5 py-1 rounded-lg bg-black/65 text-white text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer"
-                  >
-                    <ZoomIn className="w-3 h-3" />
-                    <span>تكبير الصورة</span>
-                  </button>
-                </div>
+                {photoError && (
+                  <div className="p-2 rounded-xl bg-rose-500/15 border border-rose-500/40 text-rose-600 dark:text-rose-300 text-[11px] font-black">
+                    {photoError}
+                  </div>
+                )}
+                {reqPhotoSrc && (
+                  <div className="relative rounded-2xl overflow-hidden border border-slate-300 dark:border-gray-700 bg-black/5">
+                    <img
+                      src={reqPhotoSrc}
+                      alt={request.title}
+                      onClick={() => setLightboxSrc(reqPhotoSrc)}
+                      className="w-full max-h-60 object-cover cursor-pointer"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setLightboxSrc(reqPhotoSrc)}
+                      className="absolute bottom-2 left-2 px-2.5 py-1 rounded-lg bg-black/65 text-white text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <ZoomIn className="w-3 h-3" />
+                      <span>{tr('تكبير الصورة', 'Agrandir')}</span>
+                    </button>
+                  </div>
+                )}
               </div>
             );
           })()}
@@ -458,10 +525,10 @@ export const RequestDetailModal: React.FC<RequestDetailModalProps> = ({
                               <div className="flex items-center justify-between text-[10px] font-black">
                                 <span>
                                   {isAdminSide
-                                    ? `🛡️ ${m.senderName}`
+                                    ? `الإدارة (${m.senderName})`
                                     : userMode === 'customer'
-                                    ? '👤 أنت (الزبون)'
-                                    : `👷 أنت (${m.senderName})`}
+                                    ? 'أنت (الزبون)'
+                                    : `أنت (${m.senderName})`}
                                 </span>
                                 <span className="font-mono tabular-nums opacity-70">{timeStr}</span>
                               </div>
@@ -537,7 +604,7 @@ export const RequestDetailModal: React.FC<RequestDetailModalProps> = ({
                     <div className="flex items-center justify-between gap-2">
                       <div className="text-xs font-black flex items-center gap-1.5">
                         <MessageSquare className="w-4 h-4 text-sky-500" />
-                        <span>💬 الحوار بين الزبون والحرفي (بإشراف الإدارة)</span>
+                        <span>الحوار بين الزبون والحرفي (بإشراف الإدارة)</span>
                       </div>
                       <span className="text-[10px] font-black font-mono tabular-nums opacity-75">
                         {dialogueList.length} رسالة
@@ -582,7 +649,7 @@ export const RequestDetailModal: React.FC<RequestDetailModalProps> = ({
                                     : 'bg-white border-gray-200 text-gray-700'
                                 }`}
                               >
-                                🤖 {m.text} • <span className="font-mono tabular-nums opacity-70">{timeStr}</span>
+                                {m.text} • <span className="font-mono tabular-nums opacity-70">{timeStr}</span>
                               </div>
                             );
                           }
@@ -601,7 +668,7 @@ export const RequestDetailModal: React.FC<RequestDetailModalProps> = ({
                               }`}
                             >
                               <div className="flex items-center justify-between text-[10px] font-black">
-                                <span>{isCust ? '👤 الزبون' : `👷 ${m.senderName}`}</span>
+                                <span>{isCust ? 'الزبون' : m.senderName}</span>
                                 <span className="font-mono tabular-nums opacity-70">{timeStr}</span>
                               </div>
                               <p className="font-bold leading-relaxed">{m.text}</p>
@@ -770,13 +837,14 @@ export const RequestDetailModal: React.FC<RequestDetailModalProps> = ({
               </div>
               {activeCraftsmanLabel && (
                 <span
-                  className={`text-[10px] font-black px-2 py-0.5 rounded-lg border ${
+                  className={`text-[10px] font-black px-2 py-0.5 rounded-lg border inline-flex items-center gap-1 ${
                     isDark
                       ? 'bg-gray-800 border-gray-700 text-amber-300'
                       : 'bg-white border-gray-300 text-emerald-900'
                   }`}
                 >
-                  ({tr('25ن', '25 pts')}) • 👷 {activeCraftsmanLabel}
+                  <Wrench className="w-3 h-3 text-emerald-500" />
+                  <span>({tr('25ن', '25 pts')}) • {activeCraftsmanLabel}</span>
                 </span>
               )}
             </div>

@@ -315,7 +315,7 @@ export const KhadamGithubVercelModal: React.FC<KhadamGithubVercelModalProps> = (
     const bundleUrl = hasLocalExpressBackend()
       ? '/api/github/real-bundle'
       : 'https://ais-pre-xlv6qxqnnf5qh6djqimeul-84338738632.europe-west2.run.app/api/github/real-bundle';
-    const bundleRes = await fetchJsonSafe(bundleUrl, undefined, 6000);
+    const bundleRes = await fetchJsonSafe(bundleUrl, undefined, 20000);
     if (bundleRes.ok && bundleRes.data?.success && Array.isArray(bundleRes.data.files)) {
       for (const f of bundleRes.data.files) {
         if (f?.path && f?.contentBase64) {

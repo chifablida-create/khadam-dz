@@ -484,6 +484,9 @@ export function mapDemandeRowToRequestItem(row) {
     isCustomerOwn: row.is_customer_own !== undefined ? Boolean(row.is_customer_own) : Boolean(meta.isCustomerOwn),
     photoUrl: typeof meta.photoUrl === 'string' && meta.photoUrl.trim() ? meta.photoUrl.trim() : '',
     photoMediaUrl: typeof meta.photoMediaUrl === 'string' && meta.photoMediaUrl.trim() ? meta.photoMediaUrl.trim() : '',
+    ...(typeof meta.photoUpdatedAt === 'number' && meta.photoUpdatedAt > 0 ? { photoUpdatedAt: meta.photoUpdatedAt } : {}),
+    ...(typeof meta.customerAvatarUrl === 'string' && meta.customerAvatarUrl.trim() ? { customerAvatarUrl: meta.customerAvatarUrl.trim() } : {}),
+    ...(typeof meta.customerAvatarMediaUrl === 'string' && meta.customerAvatarMediaUrl.trim() ? { customerAvatarMediaUrl: meta.customerAvatarMediaUrl.trim() } : {}),
     revealedByCraftsmanName: String(meta.revealedByCraftsmanName || '').trim(),
     agreedByCraftsmanName: String(meta.agreedByCraftsmanName || '').trim(),
     isAgreed: Boolean(meta.isAgreed || statusVal === 'in_progress' || statusVal === 'completed'),
@@ -515,6 +518,9 @@ export function mapRequestItemToDemandePayload(req) {
     isCustomerOwn: Boolean(req.isCustomerOwn),
     photoUrl: typeof req.photoUrl === 'string' && req.photoUrl.trim() ? req.photoUrl.trim() : '',
     photoMediaUrl: typeof req.photoMediaUrl === 'string' && req.photoMediaUrl.trim() ? req.photoMediaUrl.trim() : '',
+    ...(typeof req.photoUpdatedAt === 'number' && req.photoUpdatedAt > 0 ? { photoUpdatedAt: req.photoUpdatedAt } : {}),
+    ...(typeof req.customerAvatarUrl === 'string' && req.customerAvatarUrl.trim() ? { customerAvatarUrl: req.customerAvatarUrl.trim() } : {}),
+    ...(typeof req.customerAvatarMediaUrl === 'string' && req.customerAvatarMediaUrl.trim() ? { customerAvatarMediaUrl: req.customerAvatarMediaUrl.trim() } : {}),
     revealedByCraftsmanName: req.revealedByCraftsmanName || '',
     agreedByCraftsmanName: req.agreedByCraftsmanName || '',
     isAgreed: Boolean(req.isAgreed),
@@ -580,16 +586,29 @@ export function deduplicateCraftsmenByPhone(list) {
         const prev = result[existingIdx];
         const prevPhotos = Array.isArray(prev.workPhotos) ? prev.workPhotos.filter((p) => p && p.imageUrl) : [];
         const cPhotos = Array.isArray(c.workPhotos) ? c.workPhotos.filter((p) => p && p.imageUrl) : [];
-        const mergedPhotos = cPhotos.length > 0 ? cPhotos.slice(0, 3) : prevPhotos.length > 0 ? prevPhotos.slice(0, 3) : undefined;
+        const prevPortTs = Number(prev.portfolioUpdatedAt || 0);
+        const cPortTs = Number(c.portfolioUpdatedAt || 0);
+        const mergedPhotos =
+          cPortTs > prevPortTs && Array.isArray(c.workPhotos)
+            ? cPhotos.slice(0, 3)
+            : prevPortTs > cPortTs && Array.isArray(prev.workPhotos)
+            ? prevPhotos.slice(0, 3)
+            : cPhotos.length > 0
+            ? cPhotos.slice(0, 3)
+            : prevPhotos.length > 0
+            ? prevPhotos.slice(0, 3)
+            : Array.isArray(c.workPhotos) || Array.isArray(prev.workPhotos)
+            ? []
+            : undefined;
         const mergedAdminMsgs = mergeAdminMessagesLists(prev.adminMessages, c.adminMessages);
         result[existingIdx] = {
           ...prev,
           ...c,
           id: prev.id,
           points: typeof prev.points === 'number' ? prev.points : c.points,
-          ...(mergedPhotos ? { workPhotos: mergedPhotos } : {}),
+          ...(mergedPhotos !== undefined ? { workPhotos: mergedPhotos } : {}),
           ...(mergedAdminMsgs.length > 0 ? { adminMessages: mergedAdminMsgs } : {}),
-          portfolioUpdatedAt: Math.max(Number(prev.portfolioUpdatedAt || 0), Number(c.portfolioUpdatedAt || 0)) || undefined
+          portfolioUpdatedAt: Math.max(prevPortTs, cPortTs) || undefined
         };
         continue;
       }
@@ -700,6 +719,8 @@ export function mapArtisanRowToCraftsmanUser(row) {
     workPhotos: Array.isArray(meta.workPhotos)
       ? meta.workPhotos.filter((p) => p && p.imageUrl).slice(0, 3)
       : undefined,
+    ...(typeof meta.avatarUrl === 'string' && meta.avatarUrl.trim() ? { avatarUrl: meta.avatarUrl.trim() } : {}),
+    ...(typeof meta.avatarMediaUrl === 'string' && meta.avatarMediaUrl.trim() ? { avatarMediaUrl: meta.avatarMediaUrl.trim() } : {}),
     portfolioUpdatedAt: typeof meta.portfolioUpdatedAt === 'number' ? meta.portfolioUpdatedAt : undefined,
     ...(createdAtVal ? { createdAt: createdAtVal } : {}),
     ...(adminMsgs.length > 0 ? { adminMessages: adminMsgs } : {})
@@ -745,7 +766,19 @@ export function mapCraftsmanUserToArtisanPayload(craftsman, revealedPhonesList) 
       : Array.isArray(craftsman.revealedPhones)
       ? craftsman.revealedPhones
       : [],
-    ...(resolvedWorkPhotos.length > 0 ? { workPhotos: resolvedWorkPhotos } : {}),
+    ...(resolvedWorkPhotos.length > 0 ||
+    Array.isArray(craftsman.workPhotos) ||
+    typeof craftsman.portfolioUpdatedAt === 'number'
+      ? { workPhotos: resolvedWorkPhotos }
+      : {}),
+    ...(typeof (craftsman.avatarUrl ?? existingStored?.avatarUrl) === 'string' &&
+    String(craftsman.avatarUrl ?? existingStored?.avatarUrl).trim()
+      ? { avatarUrl: String(craftsman.avatarUrl ?? existingStored?.avatarUrl).trim() }
+      : {}),
+    ...(typeof (craftsman.avatarMediaUrl ?? existingStored?.avatarMediaUrl) === 'string' &&
+    String(craftsman.avatarMediaUrl ?? existingStored?.avatarMediaUrl).trim()
+      ? { avatarMediaUrl: String(craftsman.avatarMediaUrl ?? existingStored?.avatarMediaUrl).trim() }
+      : {}),
     ...(resolvedAdminMessages.length > 0 ? { adminMessages: resolvedAdminMessages } : {}),
     ...(typeof craftsman.portfolioUpdatedAt === 'number' || typeof existingStored?.portfolioUpdatedAt === 'number'
       ? { portfolioUpdatedAt: craftsman.portfolioUpdatedAt || existingStored?.portfolioUpdatedAt }

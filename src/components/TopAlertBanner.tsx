@@ -1,7 +1,8 @@
 import React from 'react';
-import { AlertTriangle, Sparkles, Coins, Zap, ArrowLeft, X, Eye, BellRing } from 'lucide-react';
+import { AlertTriangle, Zap, X, Eye } from 'lucide-react';
 import { RequestItem } from '../types';
-import { getCraftIcon } from '../data/constants';
+import { RealAvatar } from './RealAvatar';
+import { getRealCraftsmanAvatar } from '../utils/avatarResolver';
 import { useLanguage, translateCraft, translateWilaya } from '../utils/i18n';
 
 interface TopAlertBannerProps {
@@ -54,8 +55,13 @@ export const TopAlertBanner: React.FC<TopAlertBannerProps> = ({
           <div className="flex items-center justify-between gap-2">
             {/* Right side: Icon & Text */}
             <div className="flex items-center gap-2.5 min-w-0 flex-1">
-              <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-emerald-600 to-green-500 text-white flex items-center justify-center text-lg shadow-sm shrink-0 relative">
-                <span>{getCraftIcon(matchingRequest.craft)}</span>
+              <div className="relative shrink-0">
+                <RealAvatar
+                  src={getRealCraftsmanAvatar(matchingRequest.craft)}
+                  alt={matchingRequest.craft}
+                  fallbackType="craftsman"
+                  className="w-10 h-10 rounded-xl object-cover ring-2 ring-emerald-500/40"
+                />
                 <span className="absolute -top-1 -right-1 w-3 h-3 rounded-full bg-lime-400 border-2 border-white dark:border-black animate-ping"></span>
                 <span className="absolute -top-1 -right-1 w-3 h-3 rounded-full bg-lime-400 border-2 border-white dark:border-black"></span>
               </div>
@@ -63,7 +69,7 @@ export const TopAlertBanner: React.FC<TopAlertBannerProps> = ({
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-1.5 flex-wrap">
                   <span className="text-[10px] font-black px-1.5 py-0.2 rounded-md bg-emerald-600 text-white">
-                    {tr('🎯 طلب جديد في تخصصك', '🎯 Nouvelle demande')}
+                    {tr('طلب جديد في تخصصك', 'Nouvelle demande')}
                   </span>
                   <span className={`text-[11px] font-black truncate ${isDark ? 'text-white' : 'text-emerald-950'}`}>
                     ({translateCraft(matchingRequest.craft, lang)})
@@ -126,7 +132,7 @@ export const TopAlertBanner: React.FC<TopAlertBannerProps> = ({
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-1.5 flex-wrap">
                   <span className="text-[10px] font-black px-1.5 py-0.2 rounded-md bg-red-600 text-white">
-                    {tr('⚠️ تنبيه الرصيد', '⚠️ Solde faible')}
+                    {tr('تنبيه الرصيد', 'Solde faible')}
                   </span>
                   <span className={`text-[11px] font-black ${isDark ? 'text-amber-300' : 'text-amber-900'}`}>
                     {tr(`رصيدك الحالي: ${points} نقطة`, `Solde : ${points} pts`)}

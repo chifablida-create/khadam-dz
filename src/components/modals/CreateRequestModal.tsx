@@ -1,9 +1,11 @@
 import React, { useState, useRef } from 'react';
-import { X, PlusCircle, Flame, Check, Camera, Image as ImageIcon, Trash2 } from 'lucide-react';
+import { X, Flame, Check, Camera, Image as ImageIcon, Trash2, Wrench } from 'lucide-react';
 import { RequestItem } from '../../types';
-import { CRAFTS_LIST, WILAYAS_DZ, getCraftIcon } from '../../data/constants';
+import { CRAFTS_LIST, WILAYAS_DZ } from '../../data/constants';
 import { isCraftsmanAdInCustomerFeed } from '../../supabase.js';
 import { uploadKhadamImage } from '../../utils/imageCompressor';
+import { RealAvatar } from '../RealAvatar';
+import { getRealCustomerAvatar } from '../../utils/avatarResolver';
 import { useLanguage, translateCraft, translateWilaya } from '../../utils/i18n';
 
 interface CreateRequestModalProps {
@@ -120,9 +122,12 @@ export const CreateRequestModal: React.FC<CreateRequestModalProps> = ({
           isDark ? 'border-gray-800 bg-[#121624]' : 'border-gray-200 bg-gray-50'
         }`}>
           <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-emerald-500 text-white flex items-center justify-center font-bold">
-              <PlusCircle className="w-5 h-5" />
-            </div>
+            <RealAvatar
+              src={getRealCustomerAvatar()}
+              alt={tr('زبون', 'Client')}
+              fallbackType="customer"
+              className="w-10 h-10 rounded-full object-cover ring-2 ring-emerald-500/40 shrink-0"
+            />
             <div>
               <h3 className={`font-black text-sm leading-tight ${isDark ? 'text-white' : 'text-black'}`}>
                 {tr('إضافة طلب زبون جديد (خاص بالزبائن فقط)', 'Nouvelle demande client')}
@@ -154,17 +159,20 @@ export const CreateRequestModal: React.FC<CreateRequestModalProps> = ({
           >
             <div className="text-[11px] font-black leading-relaxed">
               {tr(
-                '📌 هذه الاستمارة خاصة بالزبائن فقط لطلب خدمة أو تصليح، ويُمنع تماماً نشر إعلانات الحرفيين هنا.',
-                '📌 Ce formulaire est réservé aux clients pour demander un service ou dépannage.'
+                'هذه الاستمارة خاصة بالزبائن فقط لطلب خدمة أو تصليح، ويُمنع تماماً نشر إعلانات الحرفيين هنا.',
+                'Ce formulaire est réservé aux clients pour demander un service ou dépannage.'
               )}
             </div>
             {onSwitchToCraftsmanRegister && (
               <button
                 type="button"
                 onClick={onSwitchToCraftsmanRegister}
-                className="w-full py-2 px-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-black text-[11px] font-black transition cursor-pointer shadow-xs"
+                className="w-full py-2 px-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-black text-[11px] font-black transition cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
               >
-                {tr('👷 هل أنت حرفي؟ اضغط هنا للتسجيل كحرفي (+50ن مجاناً)', '👷 Vous êtes artisan ? Inscrivez-vous ici (+50 pts offerts)')}
+                <Wrench className="w-3.5 h-3.5 shrink-0" />
+                <span>
+                  {tr('هل أنت حرفي؟ اضغط هنا للتسجيل كحرفي (+50ن مجاناً)', 'Vous êtes artisan ? Inscrivez-vous ici (+50 pts offerts)')}
+                </span>
               </button>
             )}
           </div>
@@ -183,7 +191,7 @@ export const CreateRequestModal: React.FC<CreateRequestModalProps> = ({
               >
                 {CRAFTS_LIST.map((c) => (
                   <option key={c} value={c} className={isDark ? 'bg-gray-800 text-white' : 'bg-white text-black'}>
-                    {getCraftIcon(c)} {translateCraft(c, lang)}
+                    {translateCraft(c, lang)}
                   </option>
                 ))}
               </select>
@@ -272,7 +280,7 @@ export const CreateRequestModal: React.FC<CreateRequestModalProps> = ({
             <div className="flex items-center justify-between gap-2">
               <label className={`text-xs font-black flex items-center gap-1.5 ${isDark ? 'text-white' : 'text-black'}`}>
                 <Camera className="w-4 h-4 text-sky-500" />
-                <span>{tr('صورة توضيحية للمشكل ليراها الحرفي (اختياري)', 'Photo du problème (optionnel)')}</span>
+                <span>{tr('صورة للمشكل (إختيارية للزبون)', 'Photo du problème (optionnelle pour le client)')}</span>
               </label>
               {photoUrl && (
                 <button
@@ -288,6 +296,9 @@ export const CreateRequestModal: React.FC<CreateRequestModalProps> = ({
                 </button>
               )}
             </div>
+            <p className={`text-[10px] font-bold ${isDark ? 'text-amber-300/90' : 'text-amber-800'}`}>
+              {tr('اختيارية للزبون — ويمنع وضع رقم هاتف داخل الصورة (تُرفض وتُحذف تلقائياً).', 'Optionnelle pour le client — Aucun numéro de téléphone autorisé sur la photo.')}
+            </p>
 
             <input
               ref={fileInputRef}
@@ -334,7 +345,7 @@ export const CreateRequestModal: React.FC<CreateRequestModalProps> = ({
                 <span>
                   {isUploadingPhoto
                     ? tr('جارٍ ضغط وتجهيز الصورة...', 'Traitement de la photo...')
-                    : tr('إرفاق صورة للمشكل أو المكان (اختياري)', 'Ajouter une photo (optionnel)')}
+                    : tr('إرفاق صورة توضيحية (إختياري للزبون)', 'Ajouter une photo (optionnel)')}
                 </span>
               </button>
             )}
@@ -354,7 +365,7 @@ export const CreateRequestModal: React.FC<CreateRequestModalProps> = ({
             <div className="flex items-center gap-2">
               <Flame className={`w-4 h-4 ${priority ? 'fill-black text-black' : 'text-amber-500'}`} />
               <div>
-                <div className="font-black text-xs">{tr('طلب عاجل ومستعجل 🔥', 'Demande urgente 🔥')}</div>
+                <div className="font-black text-xs">{tr('طلب عاجل ومستعجل', 'Demande urgente')}</div>
                 <div className={`text-[10px] font-bold ${priority ? 'text-black' : isDark ? 'text-gray-300' : 'text-gray-800'}`}>
                   {tr('تمييز الطلب بلون برتقالي لجذب الحرفيين في أسرع وقت', 'Mettre en avant votre demande')}
                 </div>

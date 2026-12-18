@@ -34,6 +34,9 @@ export interface RequestItem {
   isCustomerOwn?: boolean;
   photoUrl?: string;
   photoMediaUrl?: string;
+  photoUpdatedAt?: number;
+  customerAvatarUrl?: string;
+  customerAvatarMediaUrl?: string;
   revealedByCraftsmanName?: string;
   agreedByCraftsmanName?: string;
   isAgreed?: boolean;
@@ -64,6 +67,8 @@ export interface CraftsmanUser {
   points?: number;
   workPhotos?: CraftsmanWorkPhoto[];
   portfolioUpdatedAt?: number;
+  avatarUrl?: string;
+  avatarMediaUrl?: string;
   createdAt?: number;
   adminMessages?: ChatMessage[];
 }
